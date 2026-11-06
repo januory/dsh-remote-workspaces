@@ -1,10 +1,14 @@
-import { Client } from 'ssh2'
+import { loadSsh2 } from './ssh2-loader.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join as joinPath } from 'node:path'
 import { basename, dirname, join } from 'node:path/posix'
 import { parseSshConfig } from './ssh-config.js'
+
+// Windows keeps ssh2's optional native addons out of the host so a running
+// DSH can still replace them during a plugin install; see ./ssh2-loader.js.
+const { Client } = loadSsh2()
 
 /**
  * POSIX shell single-quote escaping for a remote path/command fragment.
