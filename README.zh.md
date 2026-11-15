@@ -89,6 +89,9 @@ src/                          # DSH bundle 源码
   index.js                    # 宿主入口（分流 fs/shell、搜索工具、Remote 命名空间）
   client.js                   # 浏览器入口（设置页 UI + 选择器）
   transport.js                # ssh2 传输（SshClient、exec、sha256）
+  ssh2-loader.js              # Windows 上加载 ssh2 时不加载其原生模块
+  adopt-service.js            # 收养已注册的 fs/shell provider，而不是撞车
+  host-log.js                 # 启动告警用的尽力而为日志封装
   routing-fs.js               # 分流文件系统（远端 SFTP / 本地围栏）
   fs-sftp.js                  # SFTP 文件系统后端
   local-backend.js            # 本地文件系统后端

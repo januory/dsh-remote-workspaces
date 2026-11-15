@@ -25,8 +25,9 @@
  * plugin. The overlay is removed with the plugin's fiber, restoring the stock
  * surface.
  *
- * @module dsh-remote-workspaces/adopt-service
+ * @module @januory/dsh-remote-workspaces/adopt-service
  */
+import { hostWarn } from './host-log.js'
 
 /**
  * @typedef {object} StockRow A composition row that provides a service when it
@@ -178,11 +179,8 @@ export function bindService(ctx, name, implementation, rows = STOCK_PROVIDERS[na
  * @param name - adopted service name.
  */
 function warnAdopted(ctx, name) {
-  try {
-    ctx.logger?.warn?.(
-      `dsh-remote-workspaces: service "${name}" is provided by the stock harness plugin; routing through it. `
-      + 'The bundle patch that disables the stock provider did not apply — reinstall the package with '
-      + '"dsh plugin --profile <name> add <package>" so it loads as a bundle layer.',
-    )
-  } catch { /* logging is best effort */ }
+  hostWarn(ctx,
+    `service "${name}" is provided by the stock harness plugin; routing through it. `
+    + 'The bundle patch that disables the stock provider did not apply — reinstall the package with '
+    + '"dsh plugin --profile <name> add <package>" so it loads as a bundle layer.')
 }

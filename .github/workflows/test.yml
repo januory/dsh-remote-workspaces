@@ -35,3 +35,22 @@ jobs:
 
       - name: Run unit tests
         run: npm test
+
+  # The guarded ssh2 load only blocks native addons on Windows, so that branch
+  # runs on a Windows runner instead of being simulated on Linux.
+  windows-native-guard:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run the native-addon guard test
+        run: node test/unit-ssh2-loader.mjs

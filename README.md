@@ -87,6 +87,9 @@ src/                          # the DSH bundle source
   index.js                    # host entry (routing fs/shell, search tools, Remote namespace)
   client.js                   # browser entry (settings UI + picker)
   transport.js                # ssh2 transport (SshClient, exec, sha256)
+  ssh2-loader.js              # load ssh2 without its native addons on Windows
+  adopt-service.js            # adopt a registered fs/shell provider instead of colliding
+  host-log.js                 # best-effort host logging for startup warnings
   routing-fs.js               # routing filesystem (remote SFTP / local fence)
   fs-sftp.js                  # SFTP filesystem backend
   local-backend.js            # local filesystem backend

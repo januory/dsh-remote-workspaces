@@ -1,10 +1,13 @@
 import { existsSync } from 'node:fs'
+import { basename } from 'node:path'
 import { SshClient, defaultSshConfigPath, hostsFromConfig, shellQuote, clientForHost } from './transport.js'
 import { loadMachines, sanitizeMachine, upsertMachine, removeMachine, machineById, machineForRemote, ensureSecretsEncrypted } from './machine-store.js'
 import { ensureAnchor } from './anchor.js'
 import { RoutingFileSystem } from './routing-fs.js'
 import { SshShellExecutor } from './shell-exec.js'
 import { bindService } from './adopt-service.js'
+import { hostWarn } from './host-log.js'
+import { ssh2LoadStatus } from './ssh2-loader.js'
 import { registerAnchor, unregisterAnchor, findByCwd, updateAnchorOs } from './registry.js'
 import { applySearchTools } from './search.js'
 import { createShellSessions } from './shell-sessions.js'
@@ -452,9 +455,43 @@ function remoteWorkspacesService(remote) {
   }
 }
 
+/** One warning per process: re-applying the row cannot change the condition. */
+let warnedNativeAddons = false
+
+/**
+ * Say so when Windows still holds ssh2's native addons open.
+ *
+ * The loader keeps them out on every host where this plugin imports ssh2 first;
+ * when another plugin got there first the addons are already cached and cannot
+ * be unloaded. They stay open for the life of the process, which is what makes
+ * the next plugin install/upgrade fail with `ERR_PNPM_EPERM` on
+ * `node_modules/cpu-features`.
+ * @param ctx - host context.
+ */
+function warnIfNativeSsh2Addons(ctx) {
+  if (warnedNativeAddons || process.platform !== 'win32') return
+  const status = ssh2LoadStatus()
+  if (status === undefined) return
+  const addons = status.nativeAddons.map((id) => basename(id))
+  if (addons.length === 0 && !status.fellBack) return
+  warnedNativeAddons = true
+  if (addons.length > 0) {
+    hostWarn(ctx,
+      `ssh2 is running with its native addons (${addons.join(', ')}). Windows keeps those files open for the `
+      + 'life of this process, so the next plugin install/upgrade can fail with ERR_PNPM_EPERM — restart DSH to '
+      + 'release them.')
+  } else {
+    hostWarn(ctx,
+      'ssh2 needed a native addon this plugin normally blocks, so it was loaded with addons enabled. The next '
+      + 'plugin install/upgrade on Windows can fail with ERR_PNPM_EPERM — restart DSH to release the files.')
+  }
+}
+
 export function apply(ctx) {
   // Migrate any legacy plaintext secrets to the encrypted form once, at load.
   try { ensureSecretsEncrypted() } catch { }
+
+  warnIfNativeSsh2Addons(ctx)
 
   ctx.provide('sshClient', new SshClient())
 
