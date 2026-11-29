@@ -25,7 +25,7 @@ import { isAbsolute, posix } from 'node:path'
 import { LocalBackend } from './local-backend.js'
 import { SftpBackend } from './fs-sftp.js'
 import { isRemoteCwd, parseSshUri } from './ssh-uri.js'
-import { findByCwd } from './registry.js'
+import { findByCwd, findAnchorForRemote } from './registry.js'
 import { fsError } from './errors.js'
 
 export class RoutingFileSystem {
@@ -114,7 +114,11 @@ export class RoutingFileSystem {
     return alias === null ? path : alias.remotePath
   }
 
-  /** Decode a target key into { backend, target } using the encoded world prefix. */
+  /**
+   * Decode a target key into { backend, target } using the encoded world
+   * prefix; a remote target also carries its origin so callers can map the
+   * path back to its local anchor.
+   */
   splitTarget(target) {
     const key = String(target.targetKey)
     if (key.startsWith('ssh://')) {
@@ -123,6 +127,7 @@ export class RoutingFileSystem {
         return {
           backend: this.remoteBackend(parsed.host, parsed.user, parsed.port),
           target: { targetKey: parsed.path, displayPath: target.displayPath ?? parsed.path },
+          remote: { host: parsed.host, user: parsed.user, port: parsed.port },
         }
       }
     }
@@ -151,7 +156,15 @@ export class RoutingFileSystem {
   }
 
   processPath(target) {
-    const { backend, target: sub } = this.splitTarget(target)
+    const { backend, target: sub, remote } = this.splitTarget(target)
+    if (remote !== undefined) {
+      // A remote workspace ROOT has a host-visible spelling: its local anchor.
+      // The harness records it as the Session's canonical cwd and the workspace
+      // registry validates that cwd against the local filesystem, so answering
+      // the bare remote path would name a directory the host cannot open.
+      const anchorPath = findAnchorForRemote({ ...remote, remotePath: sub.targetKey })
+      if (anchorPath !== undefined) return anchorPath
+    }
     return backend.processPath(sub)
   }
 

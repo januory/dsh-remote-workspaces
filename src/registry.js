@@ -64,6 +64,25 @@ export function unregisterAnchor(anchorPath) {
 }
 
 /**
+ * The anchor whose registered remote origin IS `remotePath` on that host —
+ * the exact inverse of {@link findByCwd}, used to spell a remote workspace
+ * root the way the host filesystem can see it. Returns `undefined` when no
+ * anchor claims that origin (including for a remote subpath below it).
+ */
+export function findAnchorForRemote({ host, user, port, remotePath }) {
+  if (typeof host !== 'string' || host === '' || typeof remotePath !== 'string' || remotePath === '') return undefined
+  const same = (a, b) => (a === null || a === undefined || a === '' ? '' : String(a))
+    === (b === null || b === undefined || b === '' ? '' : String(b))
+  for (const [anchorPath, rec] of Object.entries(loadAnchors())) {
+    if (rec === null || typeof rec !== 'object') continue
+    if (rec.remotePath !== remotePath) continue
+    if (!same(rec.host, host) || !same(rec.user, user) || !same(rec.port, port)) continue
+    return anchorPath
+  }
+  return undefined
+}
+
+/**
  * Resolve a session cwd — the anchor path, any descendant, or the Files tree's
  * `/`-joined child spelling of either — to its remote origin. Returns
  * `{ anchorPath, remotePath, remoteSubpath, host, port, user, machineId }` or
@@ -96,4 +115,4 @@ export function findByCwd(cwd) {
   return { ...best.rec, anchorPath: best.anchorPath, remoteSubpath: rel }
 }
 
-export default { loadAnchors, registerAnchor, unregisterAnchor, updateAnchorOs, findByCwd, remoteWorkspacesRoot }
+export default { loadAnchors, registerAnchor, unregisterAnchor, updateAnchorOs, findByCwd, findAnchorForRemote, remoteWorkspacesRoot }

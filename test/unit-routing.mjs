@@ -150,6 +150,14 @@ try {
   // The Files endpoint resolves the workspace ROOT without a cwd.
   const rootT = await rfsRemote.resolve(anchor)
   check('resolve(anchor) routes remote with no cwd', rootT.targetKey === sshTarget(REMOTE.root), rootT.targetKey)
+  // The harness records `processPath(resolve(cwd))` as a Session's canonical
+  // cwd and validates it against the LOCAL filesystem, so the remote root must
+  // answer with its anchor; a remote subpath keeps its remote spelling.
+  check('processPath(remote root) is the anchor', rfsRemote.processPath(rootT) === anchor, rfsRemote.processPath(rootT))
+  check(
+    'processPath of another host is untouched',
+    rfsRemote.processPath({ targetKey: sshTarget(REMOTE.root).replace(REMOTE.host, 'remote-b'), displayPath: REMOTE.root }) === REMOTE.root,
+  )
   const rootInfo = await rfsRemote.lstat(anchor)
   check('lstat(anchor) sees a remote directory', rootInfo !== undefined && rootInfo.type === 'directory', JSON.stringify(rootInfo))
   const rootList = await rfsRemote.listDir(rootT)
@@ -158,6 +166,7 @@ try {
   // A child the Files tree spells as `<anchor>/<name>` (session cwd present).
   const child = await rfsRemote.resolve(join(anchor, 'b.txt'), { cwd: anchor })
   check('resolve(anchor/child, cwd=anchor) targets the remote file', child.targetKey === sshTarget(`${REMOTE.root}/b.txt`), child.targetKey)
+  check('processPath(remote child) keeps the remote spelling', rfsRemote.processPath(child) === `${REMOTE.root}/b.txt`, rfsRemote.processPath(child))
   const childText = await rfsRemote.readText(child)
   check('readText reads the remote content', childText === 'remote file content', JSON.stringify(childText))
   check('contains(remote root, remote child)', rfsRemote.contains(rootT, child))
