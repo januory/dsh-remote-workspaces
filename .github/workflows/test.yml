@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit-tests:
+  linux-unit-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,9 +36,32 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-  # The guarded ssh2 load only blocks native addons on Windows, so that branch
-  # runs on a Windows runner instead of being simulated on Linux.
-  windows-native-guard:
+  # The primary development platform. Runs the full suite, guard test included:
+  # ssh2's optional bindings build on macOS, so its control group is meaningful.
+  macos-unit-tests:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run unit tests
+        run: npm test
+
+  # Windows behaviour (paths, local shell, registry, confinement) is tested
+  # here. `test:unit` is every unit test except test/unit-ssh2-loader.mjs: its
+  # control group requires ssh2's optional native bindings, which do not build
+  # on a windows-latest runner, so that one file runs in the Ubuntu and macOS
+  # jobs above, where the bindings build and the control group can prove they
+  # really loaded.
+  windows-unit-tests:
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -52,5 +75,5 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Run the native-addon guard test
-        run: node test/unit-ssh2-loader.mjs
+      - name: Run unit tests
+        run: npm run test:unit

@@ -19,7 +19,7 @@ import { generateKeyPairSync } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { loadSsh2, nativeAddonsInCache, shouldDisableNative, ssh2LoadStatus } from '../src/ssh2-loader.js'
+import { isOwnedAddonId, loadSsh2, nativeAddonsInCache, shouldDisableNative, ssh2LoadStatus } from '../src/ssh2-loader.js'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const loaderUrl = pathToFileURL(join(root, 'src', 'ssh2-loader.js')).href
@@ -87,6 +87,29 @@ check('the guard is Windows-only',
   shouldDisableNative('win32') === true
   && shouldDisableNative('darwin') === false
   && shouldDisableNative('linux') === false)
+
+// --- 1b. which module ids count as ssh2's addons ----------------------------
+// The addon files are only ever present where the optional bindings built, so
+// the matcher is checked here against both POSIX and Windows spellings rather
+// than on a Windows runner.
+const ownedIds = [
+  '/app/node_modules/ssh2/lib/protocol/crypto/build/Release/sshcrypto.node',
+  '/app/node_modules/.pnpm/ssh2@1.17.0/node_modules/ssh2/lib/protocol/crypto/build/Release/sshcrypto.node',
+  '/app/node_modules/cpu-features/build/Release/cpufeatures.node',
+  'C:\\app\\node_modules\\ssh2\\lib\\protocol\\crypto\\build\\Release\\sshcrypto.node',
+  'C:\\app\\node_modules\\.pnpm\\ssh2@1.17.0\\node_modules\\ssh2\\lib\\protocol\\crypto\\build\\Release\\sshcrypto.node',
+  'D:\\a\\repo\\repo\\node_modules\\cpu-features\\build\\Release\\cpufeatures.node',
+]
+const foreignIds = [
+  '/app/node_modules/other/build/Release/other.node',
+  '/app/build/Release/sshcrypto.node',
+  'C:\\app\\node_modules\\other\\build\\Release\\other.node',
+  '/app/node_modules/ssh2/lib/protocol/crypto/build/Release/sshcrypto.pdb',
+]
+check('the addon matcher accepts flat and pnpm ids on both slash styles',
+  ownedIds.every((id) => isOwnedAddonId(id)), ownedIds.filter((id) => !isOwnedAddonId(id)).join(', '))
+check('the addon matcher rejects everything else',
+  foreignIds.every((id) => !isOwnedAddonId(id)))
 
 // --- 2. the production default in a fresh process ---------------------------
 const defaultResult = runChild([

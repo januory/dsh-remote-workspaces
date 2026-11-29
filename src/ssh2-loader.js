@@ -54,12 +54,22 @@ export function shouldDisableNative(platform = process.platform) {
 }
 
 /**
+ * Whether a module id names one of the addon files ssh2 opens at import time.
+ * Matches both slash styles, so a Windows id can be checked on any platform.
+ * @param id - absolute module id or file path.
+ * @returns true when the id is an ssh2/cpu-features addon file.
+ */
+export function isOwnedAddonId(id) {
+  return OWNED_ADDON.test(id)
+}
+
+/**
  * ssh2/cpu-features addon files currently resident in Node's module cache.
  * Read live, so an addon loaded later by another importer is still reported.
  * @returns absolute module ids of loaded addons.
  */
 export function nativeAddonsInCache() {
-  return Object.keys(require.cache).filter((id) => OWNED_ADDON.test(id))
+  return Object.keys(require.cache).filter(isOwnedAddonId)
 }
 
 /**
