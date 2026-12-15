@@ -276,10 +276,22 @@ function unwrapRemote(res) {
         )
       }
 
+      function scrollToForm() {
+        if (typeof document === 'undefined') return
+        var run = function () {
+          var el = document.getElementById('dsh-rw-host-form')
+          if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        }
+        // The form is rendered above the list; wait for React to commit the
+        // new FormPanel before scrolling it into view, or the click looks dead.
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () { requestAnimationFrame(run) })
+        else setTimeout(run, 0)
+      }
       function openNew() {
         setForm({ isNew: true, machine: { id: undefined, alias: '', host: '', port: '', user: '', identityFile: '', hasPassword: false } })
+        scrollToForm()
       }
-      function openEdit(machine) { setForm({ isNew: false, machine: machine }) }
+      function openEdit(machine) { setForm({ isNew: false, machine: machine }); scrollToForm() }
       function closeForm() { setForm(null) }
 
       function doSave(values) {
@@ -537,7 +549,7 @@ function unwrapRemote(res) {
       var formBtnPrim = isMobile ? btnPrimMob : btnPrim
       return React.createElement(
         'form',
-        { onSubmit: submit, style: { border: '1px solid ' + borderColor, borderRadius: 6, padding: isMobile ? 10 : 12, marginBottom: 12 } },
+        { id: 'dsh-rw-host-form', onSubmit: submit, style: { border: '1px solid ' + borderColor, borderRadius: 6, padding: isMobile ? 10 : 12, marginBottom: 12 } },
         React.createElement('div', { style: { fontWeight: 600, marginBottom: 8 } }, props.form.isNew ? '添加主机' : '编辑主机'),
         field('别名（alias）', 'alias', 'text', '如 dev'),
         field('主机地址（host）', 'host', 'text', '如 192.168.1.10 或 example.com'),
