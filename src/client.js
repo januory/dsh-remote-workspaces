@@ -80,6 +80,7 @@ var INVOCATIONS = [
   invocation('deleteMachine', [jsonParameter('id')]),
   invocation('listSshAliases'),
   invocation('sshAliasDetail', [jsonParameter('alias')]),
+  invocation('describeWorkspace', [jsonParameter('cwd')]),
   invocation('testConnection', [jsonParameter('machine')]),
   invocation('listRemoteDir', [jsonParameter('machine'), jsonParameter('path')]),
   invocation('listLocalDir', [jsonParameter('path')]),
@@ -1340,6 +1341,137 @@ function unwrapRemote(res) {
       )
     }
 
+    // =========================================================================
+    // Environment row: the harness's Session panel names the working folder of
+    // the current session. For a remote workspace that folder is the local
+    // anchor (`~/.dsh/remote-workspaces/<host>-<user>/<remote-path>`), so this
+    // shadows the built-in `project` row with one that asks the host what
+    // remote origin the cwd stands for and shows `host · remote path`.
+    // Local sessions keep the built-in name · parent rendering.
+    // =========================================================================
+    function isWindowsStylePath(value) {
+      return /^[A-Za-z]:[/\\]/.test(value) || value.indexOf('\\\\') === 0
+    }
+
+    function abbreviateHomePath(p, home) {
+      if (home === undefined || home === null || home === '') return p
+      if (isWindowsStylePath(p) || isWindowsStylePath(home)) return p
+      var root = String(home).replace(/\/+$/, '')
+      if (root === '' || root === '/') return p
+      if (String(p).replace(/\/+$/, '') === root) return '~'
+      if (String(p).indexOf(root + '/') === 0) return '~' + String(p).slice(root.length)
+      return p
+    }
+
+    function pathPartsOf(p) {
+      var trimmed = String(p).replace(/[/\\]+$/, '')
+      if (trimmed === '') return { directory: '', name: p }
+      var cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1
+      return { directory: trimmed.slice(0, cut), name: trimmed.slice(cut) }
+    }
+
+    function EnvFolderIcon() {
+      return React.createElement('svg', {
+        width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', xmlns: 'http://www.w3.org/2000/svg',
+      }, React.createElement('path', { d: 'M3 7a2 2 0 0 1 2-2h4.2a2 2 0 0 1 1.6.8l.9 1.2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z' }))
+    }
+
+    function RemoteProjectRow(props) {
+      var sessionId = props.sessionId
+      var current = typeof props.useProjection === 'function' ? props.useProjection('workingDirectory') : undefined
+      var createdIn = typeof props.useSessions === 'function'
+        ? props.useSessions(function (snapshot) {
+            var row = snapshot && snapshot.byId ? snapshot.byId[sessionId] : undefined
+            return row ? row.cwd : undefined
+          })
+        : undefined
+      var workspacePath = typeof props.useWorkspaces === 'function'
+        ? props.useWorkspaces(function (snapshot) {
+            var items = snapshot && snapshot.items ? snapshot.items : []
+            for (var i = 0; i < items.length; i++) {
+              var item = items[i]
+              if (item && Array.isArray(item.sessionIds) && item.sessionIds.indexOf(sessionId) >= 0) return item.path
+            }
+            return undefined
+          })
+        : undefined
+      var path = current !== undefined && current !== null ? current : (createdIn !== undefined ? createdIn : workspacePath)
+
+      var infoState = React.useState(null)
+      var info = infoState[0]
+      var setInfo = infoState[1]
+      React.useEffect(function () {
+        var alive = true
+        if (typeof path !== 'string' || path === '') { setInfo(null); return function () { alive = false } }
+        var remote = typeof props.getRemote === 'function' ? props.getRemote() : undefined
+        if (!remote || typeof remote.describeWorkspace !== 'function') { setInfo(null); return function () { alive = false } }
+        remote.describeWorkspace(path).then(
+          function (res) {
+            if (!alive) return
+            var body = unwrapRemote(res)
+            setInfo({ path: path, remote: body && body.ok && body.remote ? body.remote : null })
+          },
+          function () { if (alive) setInfo({ path: path, remote: null }) },
+        )
+        return function () { alive = false }
+      }, [path])
+
+      if (typeof path !== 'string' || path === '') return null
+
+      var remote = info && info.path === path ? info.remote : null
+      var name
+      var parent
+      var tip
+      if (remote) {
+        name = remote.host || remote.alias || path
+        parent = remote.remotePath || ''
+        var authority = (remote.host || '') + (remote.port ? ':' + remote.port : '')
+        tip = '远程工作区\n' + (remote.alias ? remote.alias + ' · ' : '') + authority
+          + (remote.user ? ' (' + remote.user + ')' : '') + (parent ? '\n' + parent : '')
+      } else {
+        var home = typeof props.getHome === 'function' ? props.getHome() : undefined
+        var shown = abbreviateHomePath(path, home)
+        var parts = pathPartsOf(shown)
+        name = parts.name
+        var isRoot = /^(?:[/\\]|[A-Za-z]:[/\\])$/.test(parts.directory)
+        parent = isRoot ? parts.directory : parts.directory.replace(/[/\\]+$/, '')
+        tip = '工作目录\n' + shown
+      }
+
+      var target = { kind: 'directory', value: { sessionId: sessionId, path: path } }
+      var triggerProps = {}
+      try {
+        if (typeof props.useContextMenu === 'function') {
+          var menu = props.useContextMenu()
+          if (menu && typeof menu.getTriggerProps === 'function') triggerProps = menu.getTriggerProps(target)
+        }
+      } catch (e) { triggerProps = {} }
+
+      var menuSlot = null
+      try {
+        if (typeof props.renderFactorySlot === 'function') {
+          menuSlot = props.renderFactorySlot('contextMenu.button', { target: target, label: '工作目录操作' })
+        }
+      } catch (e) { menuSlot = null }
+
+      return React.createElement(
+        'div',
+        Object.assign({}, triggerProps, { 'data-session-panel-row': '', 'data-session-panel-project': '' }),
+        React.createElement('span', { 'data-row-part': 'body' },
+          React.createElement('span', { 'data-row-part': 'icon', 'aria-hidden': 'true' }, React.createElement(EnvFolderIcon)),
+          React.createElement('span', { 'data-row-part': 'content' },
+            React.createElement('span', { className: 'dsh-rw-env-folder', tabIndex: 0, title: tip },
+              React.createElement('span', { className: 'dsh-rw-env-name' }, name),
+              parent !== '' ? React.createElement('span', { className: 'dsh-rw-env-parent' }, parent) : null,
+            ),
+          ),
+        ),
+        React.createElement('span', { 'data-row-part': 'menu' }, menuSlot),
+      )
+    }
+
     // Foreground for the xterm: the theme's primary label color, with a
     // dark/light fallback. `--dsw-alias-label-primary` is dark in light mode
     // and light in dark mode; resolving it through a real DOM probe follows the
@@ -1383,6 +1515,15 @@ function unwrapRemote(res) {
           '.dsh-rw-btn select{color-scheme:dark}',
           '.dsh-rw-btn select option{color:#e8e8e8;background:#1f1f21}',
           '.dsh-rw-btn select option:checked{background:#6e56cf;color:#fff}',
+          // The Environment row we register in place of the harness's folder
+          // row uses the harness's own row/part data attributes for layout and
+          // only needs the name · parent text style the built-in row gets from
+          // its CSS module.
+          '.dsh-rw-env-folder{display:flex;flex-wrap:wrap;align-items:baseline;min-width:0;height:1lh;overflow:hidden;white-space:nowrap}',
+          '.dsh-rw-env-folder:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+          '.dsh-rw-env-name{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+          '.dsh-rw-env-parent{flex:1 1 0;min-width:5em;overflow:hidden;color:var(--dsw-alias-label-tertiary);text-overflow:ellipsis}',
+          '.dsh-rw-env-parent::before{padding:0 4px;content:"\\00b7" / ""}',
         ].join('\n')
         document.head.appendChild(styleEl)
       }
@@ -1462,6 +1603,29 @@ function unwrapRemote(res) {
               getRemote: getRemote,
             })
           },
+        )
+      })
+
+      // Session panel Environment row: shadow the built-in folder row (id
+      // 'project', default priority 0) so a remote workspace shows its host and
+      // remote path instead of the local anchor directory.
+      ctx.slots.inject('conversation.session.panel.environment.row', function () {
+        return ctx.slots.register(
+          {
+            name: 'conversation.session.panel.environment.row',
+            id: 'project',
+            order: 0,
+            priority: -1,
+            inject: function () {
+              return {
+                getRemote: getRemote,
+                getHome: function () {
+                  try { return ctx.remote && ctx.remote.$host ? ctx.remote.$host.home : undefined } catch (e) { return undefined }
+                },
+              }
+            },
+          },
+          RemoteProjectRow,
         )
       })
 

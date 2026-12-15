@@ -3,7 +3,7 @@
  *
  * Why this is worth a test: this plugin ships no generated typert artifact —
  * src/index.js (host half) and src/client.js (browser half) each hand-roll the
- * same 17 invocation descriptors, and the two must stay identical. DSH
+ * same 18 invocation descriptors, and the two must stay identical. DSH
  * validates every `mode: 'strict'` codec at registration (`validateCodec` in
  * @deepseek-ai/dsh-typert-registry) by reading `codec.schema.parse`, and both
  * gateways decode boundary values the same way. When that field is missing the
@@ -133,8 +133,8 @@ check('the host half registers a Remote contribution under the bundle package',
 check('the client half mounts the same package',
   mounts.length === 1 && mounts[0].package === '@januory/dsh-remote-workspaces',
   JSON.stringify(mounts.map((m) => m.package)))
-check('both halves carry the same 17 endpoints, in the same order',
-  hostDescriptors.length === 17 && clientDescriptors.length === 17
+check('both halves carry the same 18 endpoints, in the same order',
+  hostDescriptors.length === 18 && clientDescriptors.length === 18
   && hostDescriptors.map(endpoint).join('|') === clientDescriptors.map(endpoint).join('|'),
   `${hostDescriptors.length} host vs ${clientDescriptors.length} client`)
 

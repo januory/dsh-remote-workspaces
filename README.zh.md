@@ -80,7 +80,7 @@ dsh plugin --profile web remove @januory/dsh-remote-workspaces
 ## Remote API
 
 宿主通过 Typert 暴露 `remoteWorkspaces` Remote 命名空间，包含这些调用：
-`listMachines`、`saveMachine`、`deleteMachine`、`listSshAliases`、`sshAliasDetail`、`testConnection`、`listRemoteDir`、`openRemoteWorkspace`。
+`listMachines`、`saveMachine`、`deleteMachine`、`listSshAliases`、`sshAliasDetail`、`describeWorkspace`、`testConnection`、`listRemoteDir`、`openRemoteWorkspace`。
 
 ## 目录结构
 

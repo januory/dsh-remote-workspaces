@@ -88,6 +88,7 @@ const INVOCATIONS = [
   invocation('deleteMachine', [jsonParameter('id')]),
   invocation('listSshAliases'),
   invocation('sshAliasDetail', [jsonParameter('alias')]),
+  invocation('describeWorkspace', [jsonParameter('cwd')]),
   invocation('testConnection', [jsonParameter('machine')]),
   invocation('listRemoteDir', [jsonParameter('machine'), jsonParameter('path')]),
   invocation('listLocalDir', [jsonParameter('path')]),
@@ -224,6 +225,24 @@ function remoteWorkspacesService(remote) {
   return {
     listMachines() {
       return { ok: true, machines: loadMachines().map(sanitizeMachine) }
+    },
+
+    describeWorkspace(cwd) {
+      const hit = findByCwd(cwd)
+      if (hit === undefined) return { ok: true, remote: null }
+      const base = String(hit.remotePath ?? '').replace(/\/+$/, '')
+      const remotePath = hit.remoteSubpath === '' ? (base || '/') : `${base}/${hit.remoteSubpath}`
+      const machine = hit.machineId === undefined ? undefined : machineById(hit.machineId)
+      return {
+        ok: true,
+        remote: {
+          host: String(hit.host ?? ''),
+          user: String(hit.user ?? ''),
+          port: hit.port ?? null,
+          remotePath,
+          alias: typeof machine?.alias === 'string' ? machine.alias : '',
+        },
+      }
     },
 
     saveMachine(machine) {

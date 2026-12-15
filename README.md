@@ -78,7 +78,7 @@ dsh plugin --profile web remove @januory/dsh-remote-workspaces
 
 ## Remote API
 
-The host exposes a `remoteWorkspaces` Remote namespace (Typert) with these invocations: `listMachines`, `saveMachine`, `deleteMachine`, `listSshAliases`, `sshAliasDetail`, `testConnection`, `listRemoteDir`, and `openRemoteWorkspace`.
+The host exposes a `remoteWorkspaces` Remote namespace (Typert) with these invocations: `listMachines`, `saveMachine`, `deleteMachine`, `listSshAliases`, `sshAliasDetail`, `describeWorkspace`, `testConnection`, `listRemoteDir`, and `openRemoteWorkspace`.
 
 ## Repository structure
 

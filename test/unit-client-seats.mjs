@@ -176,6 +176,55 @@ check('the label is the tab title captured by the registry', title.children[1] =
 const fallback = shellTitle.component({ useTabInfo: () => ({ tab: {} }), getSessionId: () => 'sess-1' })
 check('a tab record without a title still shows the type label', fallback.children[1] === 'RW终端', JSON.stringify(fallback.children[1]))
 
+// --- the Environment row shows a remote workspace as host · remote path ----
+const envRow = registrations.find((r) => r.spec.name === 'conversation.session.panel.environment.row')
+check('the Environment folder row is shadowed (same id, lower priority)',
+  envRow !== undefined && envRow.spec.id === 'project' && envRow.spec.priority < 0, JSON.stringify(envRow && envRow.spec))
+const envInject = envRow === undefined ? {} : envRow.spec.inject()
+check('the Environment row injects getRemote and getHome',
+  typeof envInject.getRemote === 'function' && typeof envInject.getHome === 'function')
+const nodesOf = (node, out = []) => {
+  if (node === null || node === undefined) return out
+  if (Array.isArray(node)) { for (const n of node) nodesOf(n, out); return out }
+  if (typeof node === 'object') {
+    out.push(node)
+    if (node.children) nodesOf(node.children, out)
+  }
+  return out
+}
+const anchorCwd = '/Users/january/.dsh/remote-workspaces/192.168.151.58-admini/E--AI'
+const envProps = {
+  sessionId: 'sess-9',
+  useProjection: () => anchorCwd,
+  useSessions: () => undefined,
+  useWorkspaces: () => undefined,
+  useContextMenu: () => ({ getTriggerProps: () => ({}) }),
+  renderFactorySlot: () => null,
+  getRemote: () => undefined,
+  getHome: () => '/Users/january',
+}
+const savedUseState = React.useState
+React.useState = () => [{ path: anchorCwd, remote: { host: '192.168.151.58', user: 'admini', port: null, remotePath: '/E:/AI', alias: 'xinyu' } }, () => {}]
+const remoteTree = envRow.component(envProps)
+React.useState = savedUseState
+const findClass = (tree, className) => nodesOf(tree).find((n) => n.props && n.props.className === className)
+const envName = findClass(remoteTree, 'dsh-rw-env-name')
+const envParent = findClass(remoteTree, 'dsh-rw-env-parent')
+check('a remote workspace shows the host and the remote path',
+  envName !== undefined && envName.children[0] === '192.168.151.58'
+  && envParent !== undefined && envParent.children[0] === '/E:/AI',
+  JSON.stringify({ name: envName && envName.children[0], parent: envParent && envParent.children[0] }))
+const folder = findClass(remoteTree, 'dsh-rw-env-folder')
+check('the row tooltip names the remote origin',
+  folder !== undefined && typeof folder.props.title === 'string' && folder.props.title.includes('/E:/AI'))
+const localTree = envRow.component(envProps)
+const localName = findClass(localTree, 'dsh-rw-env-name')
+const localParent = findClass(localTree, 'dsh-rw-env-parent')
+check('a local folder keeps the name · abbreviated path rendering',
+  localName !== undefined && localName.children[0] === 'E--AI'
+  && localParent !== undefined && localParent.children[0] === '~/.dsh/remote-workspaces/192.168.151.58-admini',
+  JSON.stringify({ name: localName && localName.children[0], parent: localParent && localParent.children[0] }))
+
 rmSync(scratch, { recursive: true, force: true })
 
 const failed = results.filter((r) => !r.ok)
