@@ -1,4 +1,4 @@
-﻿/**
+/**
  * SFTP remote backend (the remote half of the routing provider).
  *
  * A plain backend over the ssh2 SFTP channel — does NOT extend the
@@ -13,6 +13,14 @@ import { posix } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fsError } from './errors.js'
 import { byteWindow } from './byte-window.js'
+import { applyHunks, normalizeText, crlfOf, restoreText } from './patch-apply.js'
+
+function permissionError(error) {
+  const code = error && error.code
+  if (code === 'EACCES' || code === 'EPERM' || code === 3) return true
+  const message = error && error.message ? String(error.message) : ''
+  return /permission denied/i.test(message)
+}
 
 function isMissing(error) {
   const code = error && error.code
@@ -208,6 +216,26 @@ export class SftpBackend {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  async writeBytes(target, data, expected) {
+    const existing = await this.stat(target)
+    if (existing !== undefined && existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot write "${target.displayPath}": not a regular file`)
+    }
+    if (expected && expected.kind === 'createIfAbsent' && existing !== undefined) {
+      throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${target.displayPath}" without reading it first`)
+    }
+    if (expected && expected.kind === 'replaceIfVersion') {
+      if (existing === undefined || existing.version !== expected.version) {
+        throw fsError('FS_STALE_VERSION', `cannot write "${target.displayPath}": file changed since it was read`)
+      }
+    }
+    const bytes = Buffer.from(data)
+    await this.atomicWrite(target, bytes)
+    await this.verifyWrite(target, bytes)
+    const after = await this.stat(target)
+    return { operation: existing === undefined ? 'create' : 'update', version: after.version }
+  }
+
   async writeText(target, content, expected) {
     const existing = await this.stat(target)
     if (existing !== undefined && existing.type !== 'file') {
@@ -260,12 +288,134 @@ export class SftpBackend {
     return { version: st.version, before, after }
   }
 
+  /**
+   * Require an existing regular file at the target, optionally at an expected
+   * version (mirrors the harness's `requireFile`).
+   */
+  async requireFile(target, verb, expectedVersion) {
+    const existing = await this.stat(target)
+    if (existing === undefined) {
+      throw fsError('FS_STALE_VERSION', `cannot ${verb} "${target.displayPath}": file changed since it was read`)
+    }
+    if (existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot ${verb} "${target.displayPath}": not a regular file`)
+    }
+    if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+      throw fsError('FS_STALE_VERSION', `cannot ${verb} "${target.displayPath}": file changed since it was read`)
+    }
+    return existing
+  }
+
+  /** Check a write destination against the write intent (mirrors `writeTarget`). */
+  async writeTargetCheck(target, expected) {
+    const existing = await this.stat(target)
+    if (existing !== undefined && existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot write "${target.displayPath}": not a regular file`)
+    }
+    if (expected && expected.kind === 'replaceIfVersion') {
+      if (existing === undefined) throw fsError('FS_STALE_VERSION', `cannot write "${target.displayPath}": file no longer exists`)
+      if (existing.version !== expected.version) {
+        throw fsError('FS_STALE_VERSION', `cannot write "${target.displayPath}": file changed since it was read`)
+      }
+    } else if (expected && expected.kind === 'createIfAbsent' && existing !== undefined) {
+      throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${target.displayPath}" without reading it first`)
+    }
+    return existing
+  }
+
+  /** Text for a patch or move: LF-normalized with the stored line-ending style. */
+  async readForEdit(target) {
+    const raw = await this.readText(target)
+    return { content: normalizeText(raw), crlf: crlfOf(raw) }
+  }
+
+  async patchText(target, hunks, expected) {
+    await this.requireFile(target, 'patch', expected && expected.version)
+    const { content, crlf } = await this.readForEdit(target)
+    const result = applyHunks(content, hunks)
+    if (!result.ok) {
+      throw fsError(
+        'FS_PATCH_MISMATCH',
+        `cannot patch "${target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
+      )
+    }
+    const stored = restoreText(result.after, crlf)
+    await this.atomicWrite(target, stored)
+    await this.verifyWrite(target, stored)
+    const after = await this.stat(target)
+    return { version: after.version, before: content, after: result.after }
+  }
+
+  async deleteFile(target, expected) {
+    await this.requireFile(target, 'delete', expected && expected.version)
+    let before = null
+    try { before = normalizeText(await this.readText(target)) } catch { before = null }
+    const sftp = await this.sftp()
+    try {
+      await sftp.unlink(target.targetKey)
+    } catch (error) {
+      if (permissionError(error)) {
+        throw fsError('FS_PERMISSION_DENIED', `cannot delete "${target.displayPath}": permission denied`, error)
+      }
+      throw fsError('FS_IO_ERROR', `cannot delete "${target.displayPath}": ${error.message}`, error)
+    }
+    return { before }
+  }
+
+  async moveFile(source, destination, options = {}) {
+    if (source.targetKey === destination.targetKey) {
+      throw fsError('FS_SAME_TARGET', `cannot move "${source.displayPath}" to itself`)
+    }
+    await this.requireFile(source, 'move', options.expectedSource && options.expectedSource.version)
+    const existing = await this.writeTargetCheck(destination, options.expectedDestination)
+    const { content, crlf } = await this.readForEdit(source)
+    let after = content
+    if (options.hunks !== undefined) {
+      const result = applyHunks(content, options.hunks)
+      if (!result.ok) {
+        throw fsError(
+          'FS_PATCH_MISMATCH',
+          `cannot patch "${source.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
+        )
+      }
+      after = result.after
+    }
+    let before = null
+    if (existing !== undefined) {
+      try { before = normalizeText(await this.readText(destination)) } catch { before = null }
+    }
+    const stored = restoreText(after, crlf)
+    await this.atomicWrite(destination, stored)
+    await this.verifyWrite(destination, stored)
+    const afterInfo = await this.stat(destination)
+    const outcome = {
+      sourceBefore: content,
+      destination: { operation: existing === undefined ? 'create' : 'update', version: afterInfo.version, before, after },
+      sourceDeleted: true,
+    }
+    const sftp = await this.sftp()
+    try {
+      await sftp.unlink(source.targetKey)
+    } catch (error) {
+      const code = permissionError(error)
+        ? 'FS_PERMISSION_DENIED'
+        : isMissing(error) ? 'FS_NOT_FOUND' : 'FS_IO_ERROR'
+      return {
+        ...outcome,
+        sourceDeleted: false,
+        sourceFailure: { code, message: `cannot move "${source.displayPath}": ${error.message}` },
+      }
+    }
+    return outcome
+  }
+
   /** Atomic write: temp file in the same dir, then rename over the target. */
   async atomicWrite(target, content) {
     const sftp = await this.sftp()
     const tmp = posix.join(posix.dirname(target.targetKey), `.dsh-${posix.basename(target.targetKey)}.tmp-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const data = typeof content === 'string' ? Buffer.from(content, 'utf8') : Buffer.from(content)
     try {
-      await sftp.writeFile(tmp, Buffer.from(content, 'utf8'))
+      await sftp.writeFile(tmp, data)
       try { await sftp.unlink(target.targetKey) } catch { /* target absent — first upload */ }
       await sftp.rename(tmp, target.targetKey)
     } catch (error) {
@@ -281,7 +431,7 @@ export class SftpBackend {
    * when the remote has no `sha256sum`/`shasum`.
    */
   async verifyWrite(target, content) {
-    const expected = createHash('sha256').update(content, 'utf8').digest('hex')
+    const expected = createHash('sha256').update(typeof content === 'string' ? Buffer.from(content, 'utf8') : content).digest('hex')
     const actual = await this.client.sha256(target.targetKey)
     if (actual !== undefined && actual !== expected) {
       throw fsError('FS_IO_ERROR', `post-write verification failed for "${target.displayPath}": on-disk content does not match what was written`)

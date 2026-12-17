@@ -95,6 +95,7 @@ src/                          # DSH bundle 源码
   routing-fs.js               # 分流文件系统（远端 SFTP / 本地围栏）
   fs-sftp.js                  # SFTP 文件系统后端
   local-backend.js            # 本地文件系统后端
+  patch-apply.js              # patchText/moveFile 用的纯文本 hunk 匹配
   containment.js              # 本地沙箱围栏
   shell-exec.js               # SshShellExecutor（远端 ssh2 exec / 本地 subprocess）
   search.js                   # 远程感知的 grep/glob 工具

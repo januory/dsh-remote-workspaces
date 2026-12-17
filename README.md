@@ -93,6 +93,7 @@ src/                          # the DSH bundle source
   routing-fs.js               # routing filesystem (remote SFTP / local fence)
   fs-sftp.js                  # SFTP filesystem backend
   local-backend.js            # local filesystem backend
+  patch-apply.js              # pure apply-patch hunk matcher for patchText/moveFile
   containment.js              # local sandbox containment fence
   shell-exec.js               # SshShellExecutor (remote ssh2 exec / local subprocess)
   search.js                   # remote-aware grep/glob tools

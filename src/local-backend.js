@@ -9,12 +9,13 @@
  */
 
 import { createReadStream } from 'node:fs'
-import { readFile, readdir, rename, rm, stat, lstat, realpath, writeFile } from 'node:fs/promises'
+import { readFile, readdir, rename, rm, stat, lstat, realpath, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, dirname, basename, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fsError } from './errors.js'
 import { byteWindow } from './byte-window.js'
 import { writableRoots, isPathUnder } from './containment.js'
+import { applyHunks, normalizeText, crlfOf, restoreText } from './patch-apply.js'
 
 function versionOf(st) {
   return `mtime:${Math.round(st.mtimeMs)}:size:${st.size}`
@@ -171,6 +172,26 @@ export class LocalBackend {
     }
   }
 
+  async writeBytes(target, data, expected, signal, sandboxPolicy) {
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'write aborted')
+    const t = await this.checkedTarget(target, sandboxPolicy)
+    const existing = await this.stat(t)
+    if (existing !== undefined && existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot write "${t.displayPath}": not a regular file`)
+    }
+    if (expected && expected.kind === 'createIfAbsent' && existing !== undefined) {
+      throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${t.displayPath}" without reading it first`)
+    }
+    if (expected && expected.kind === 'replaceIfVersion') {
+      if (existing === undefined || existing.version !== expected.version) {
+        throw fsError('FS_STALE_VERSION', `cannot write "${t.displayPath}": file changed since it was read`)
+      }
+    }
+    await this.atomicWrite(t.targetKey, Buffer.from(data))
+    const after = await this.stat(t)
+    return { operation: existing === undefined ? 'create' : 'update', version: after.version }
+  }
+
   async writeText(target, content, expected, signal, sandboxPolicy) {
     const t = await this.checkedTarget(target, sandboxPolicy)
     const existing = await this.stat(t)
@@ -249,10 +270,135 @@ export class LocalBackend {
     return fresh
   }
 
+  /**
+   * Require an existing regular file at the target, optionally at an expected
+   * version. Missing or stale reports `FS_STALE_VERSION`; a non-file reports
+   * `FS_NOT_REGULAR_FILE` (mirrors the harness's `requireFile`).
+   */
+  async requireFile(target, verb, expectedVersion) {
+    const existing = await this.stat(target)
+    if (existing === undefined) {
+      throw fsError('FS_STALE_VERSION', `cannot ${verb} "${target.displayPath}": file changed since it was read`)
+    }
+    if (existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot ${verb} "${target.displayPath}": not a regular file`)
+    }
+    if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+      throw fsError('FS_STALE_VERSION', `cannot ${verb} "${target.displayPath}": file changed since it was read`)
+    }
+    return existing
+  }
+
+  /** Check a write destination against the write intent (mirrors `writeTarget`). */
+  async writeTargetCheck(target, expected) {
+    const existing = await this.stat(target)
+    if (existing !== undefined && existing.type !== 'file') {
+      throw fsError('FS_NOT_REGULAR_FILE', `cannot write "${target.displayPath}": not a regular file`)
+    }
+    if (expected && expected.kind === 'replaceIfVersion') {
+      if (existing === undefined) throw fsError('FS_STALE_VERSION', `cannot write "${target.displayPath}": file no longer exists`)
+      if (existing.version !== expected.version) {
+        throw fsError('FS_STALE_VERSION', `cannot write "${target.displayPath}": file changed since it was read`)
+      }
+    } else if (expected && expected.kind === 'createIfAbsent' && existing !== undefined) {
+      throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${target.displayPath}" without reading it first`)
+    }
+    return existing
+  }
+
+  /** Text for a patch or move: LF-normalized with the stored line-ending style. */
+  async readForEdit(target, verb) {
+    const raw = await this.readText(target)
+    const content = normalizeText(raw)
+    return { content, crlf: crlfOf(raw) }
+  }
+
+  async patchText(target, hunks, expected, signal, sandboxPolicy) {
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'patch aborted')
+    const t = await this.checkedTarget(target, sandboxPolicy)
+    await this.requireFile(t, 'patch', expected && expected.version)
+    const { content, crlf } = await this.readForEdit(t, 'patch')
+    const result = applyHunks(content, hunks)
+    if (!result.ok) {
+      throw fsError(
+        'FS_PATCH_MISMATCH',
+        `cannot patch "${t.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
+      )
+    }
+    await this.atomicWrite(t.targetKey, restoreText(result.after, crlf))
+    const after = await this.stat(t)
+    return { version: after.version, before: content, after: result.after }
+  }
+
+  async deleteFile(target, expected, signal, sandboxPolicy) {
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'delete aborted')
+    const t = await this.checkedTarget(target, sandboxPolicy)
+    await this.requireFile(t, 'delete', expected && expected.version)
+    let before = null
+    try { before = normalizeText(await this.readText(t)) } catch { before = null }
+    try {
+      await unlink(t.targetKey)
+    } catch (error) {
+      if (error && (error.code === 'EACCES' || error.code === 'EPERM')) {
+        throw fsError('FS_PERMISSION_DENIED', `cannot delete "${t.displayPath}": permission denied`, error)
+      }
+      throw fsError('FS_IO_ERROR', `cannot delete "${t.displayPath}": ${error.message}`, error)
+    }
+    return { before }
+  }
+
+  async moveFile(source, destination, options = {}, signal, sandboxPolicy) {
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'move aborted')
+    const s = await this.checkedTarget(source, sandboxPolicy)
+    const d = await this.checkedTarget(destination, sandboxPolicy)
+    if (s.targetKey === d.targetKey) {
+      throw fsError('FS_SAME_TARGET', `cannot move "${s.displayPath}" to itself`)
+    }
+    await this.requireFile(s, 'move', options.expectedSource && options.expectedSource.version)
+    const existing = await this.writeTargetCheck(d, options.expectedDestination)
+    const { content, crlf } = await this.readForEdit(s, 'move')
+    let after = content
+    if (options.hunks !== undefined) {
+      const result = applyHunks(content, options.hunks)
+      if (!result.ok) {
+        throw fsError(
+          'FS_PATCH_MISMATCH',
+          `cannot patch "${s.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
+        )
+      }
+      after = result.after
+    }
+    let before = null
+    if (existing !== undefined) {
+      try { before = normalizeText(await this.readText(d)) } catch { before = null }
+    }
+    await this.atomicWrite(d.targetKey, restoreText(after, crlf))
+    const afterInfo = await this.stat(d)
+    const outcome = {
+      sourceBefore: content,
+      destination: { operation: existing === undefined ? 'create' : 'update', version: afterInfo.version, before, after },
+      sourceDeleted: true,
+    }
+    try {
+      await unlink(s.targetKey)
+    } catch (error) {
+      const code = error && (error.code === 'EACCES' || error.code === 'EPERM')
+        ? 'FS_PERMISSION_DENIED'
+        : error && error.code === 'ENOENT' ? 'FS_NOT_FOUND' : 'FS_IO_ERROR'
+      return {
+        ...outcome,
+        sourceDeleted: false,
+        sourceFailure: { code, message: `cannot move "${s.displayPath}": ${error.message}` },
+      }
+    }
+    return outcome
+  }
+
   async atomicWrite(targetKey, content) {
     const tmp = join(dirname(targetKey), `.dsh-${basename(targetKey)}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`)
     try {
-      await writeFile(tmp, content, 'utf8')
+      if (typeof content === 'string') await writeFile(tmp, content, 'utf8')
+      else await writeFile(tmp, content)
       await rename(tmp, targetKey)
     } catch (error) {
       await rm(tmp, { force: true }).catch(() => {})

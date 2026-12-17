@@ -297,6 +297,34 @@ export class RoutingFileSystem {
     if (backend === this.local) return backend.editText(sub, edit, expected, signal, sandboxPolicy)
     return backend.editText(this.remoteCheckedTarget(sub, sandboxPolicy), edit, expected)
   }
+
+  writeBytes(target, data, expected, signal, sandboxPolicy) {
+    const { backend, target: sub } = this.splitTarget(target)
+    if (backend === this.local) return backend.writeBytes(sub, data, expected, signal, sandboxPolicy)
+    return backend.writeBytes(this.remoteCheckedTarget(sub, sandboxPolicy), data, expected)
+  }
+
+  patchText(target, hunks, expected, signal, sandboxPolicy) {
+    const { backend, target: sub } = this.splitTarget(target)
+    if (backend === this.local) return backend.patchText(sub, hunks, expected, signal, sandboxPolicy)
+    return backend.patchText(this.remoteCheckedTarget(sub, sandboxPolicy), hunks, expected)
+  }
+
+  deleteFile(target, expected, signal, sandboxPolicy) {
+    const { backend, target: sub } = this.splitTarget(target)
+    if (backend === this.local) return backend.deleteFile(sub, expected, signal, sandboxPolicy)
+    return backend.deleteFile(this.remoteCheckedTarget(sub, sandboxPolicy), expected)
+  }
+
+  moveFile(source, destination, options, signal, sandboxPolicy) {
+    const s = this.splitTarget(source)
+    const d = this.splitTarget(destination)
+    if (s.backend !== d.backend) {
+      throw fsError('FS_IO_ERROR', `cannot move "${source.displayPath}" to "${destination.displayPath}": not in the same filesystem provider`)
+    }
+    if (s.backend === this.local) return this.local.moveFile(s.target, d.target, options, signal, sandboxPolicy)
+    return s.backend.moveFile(this.remoteCheckedTarget(s.target, sandboxPolicy), this.remoteCheckedTarget(d.target, sandboxPolicy), options)
+  }
 }
 
 export default RoutingFileSystem
