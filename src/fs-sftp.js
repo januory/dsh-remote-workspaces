@@ -230,10 +230,20 @@ export class SftpBackend {
       }
     }
     const bytes = Buffer.from(data)
-    await this.atomicWrite(target, bytes)
+    if (expected?.kind === 'createIfAbsent') {
+      await this.sftpWrite(target, bytes, { flag: 'wx' })
+    } else {
+      await this.atomicWrite(target, bytes)
+    }
     await this.verifyWrite(target, bytes)
     const after = await this.stat(target)
+    if (after === undefined) throw fsError('FS_IO_ERROR', `cannot write "${target.displayPath}": file disappeared after publication`)
     return { operation: existing === undefined ? 'create' : 'update', version: after.version }
+  }
+
+  async sftpWrite(target, data, options) {
+    const sftp = await this.sftp()
+    await new Promise((resolve, reject) => { sftp.writeFile(target.targetKey, data, options ?? {}, (e) => e ? reject(e) : resolve()) })
   }
 
   async writeText(target, content, expected) {
@@ -253,9 +263,14 @@ export class SftpBackend {
     if (existing !== undefined && existing.type === 'file') {
       try { before = await this.readText(target) } catch { before = null }
     }
-    await this.atomicWrite(target, content)
+    if (expected?.kind === 'createIfAbsent') {
+      await this.sftpWrite(target, content, { flag: 'wx' })
+    } else {
+      await this.atomicWrite(target, content)
+    }
     await this.verifyWrite(target, content)
     const after = await this.stat(target)
+    if (after === undefined) throw fsError('FS_IO_ERROR', `cannot write "${target.displayPath}": file disappeared after publication`)
     return { operation: existing === undefined ? 'create' : 'update', version: after.version, before, after: content }
   }
 
@@ -268,6 +283,10 @@ export class SftpBackend {
     }
     const before = await this.readText(target)
     const oldString = edit.oldString
+    const cur = await this.stat(target)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot edit "${t.displayPath}": file changed since it was read`)
+    }
     if (!oldString) throw fsError('FS_EDIT_NOT_FOUND', `cannot edit "${target.displayPath}": old_string must be non-empty`)
     let matches = 0
     let offset = 0
@@ -330,7 +349,7 @@ export class SftpBackend {
   }
 
   async patchText(target, hunks, expected) {
-    await this.requireFile(target, 'patch', expected && expected.version)
+    const existing = await this.requireFile(target, 'patch', expected && expected.version)
     const { content, crlf } = await this.readForEdit(target)
     const result = applyHunks(content, hunks)
     if (!result.ok) {
@@ -338,6 +357,10 @@ export class SftpBackend {
         'FS_PATCH_MISMATCH',
         `cannot patch "${target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
       )
+    }
+    const cur = await this.stat(target)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot patch "${target.displayPath}": file changed since it was read`)
     }
     const stored = restoreText(result.after, crlf)
     await this.atomicWrite(target, stored)
@@ -350,6 +373,10 @@ export class SftpBackend {
     await this.requireFile(target, 'delete', expected && expected.version)
     let before = null
     try { before = normalizeText(await this.readText(target)) } catch { before = null }
+    const cur = await this.stat(target)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot delete "${target.displayPath}": file changed since it was read`)
+    }
     const sftp = await this.sftp()
     try {
       await sftp.unlink(target.targetKey)
@@ -383,6 +410,16 @@ export class SftpBackend {
     let before = null
     if (existing !== undefined) {
       try { before = normalizeText(await this.readText(destination)) } catch { before = null }
+    }
+    const curS = await this.stat(source)
+    if (curS === undefined || curS.version !== sourceInfo.version) {
+      throw fsError('FS_STALE_VERSION', `cannot move "${source.displayPath}": file changed since it was read`)
+    }
+    if (existing !== undefined) {
+      const curD = await this.stat(destination)
+      if (curD === undefined || curD.version !== existing.version) {
+        throw fsError('FS_STALE_VERSION', `cannot move "${source.displayPath}": destination changed since it was read`)
+      }
     }
     const stored = restoreText(after, crlf)
     await this.atomicWrite(destination, stored)

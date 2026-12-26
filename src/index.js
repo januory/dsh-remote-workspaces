@@ -12,6 +12,7 @@ import { registerAnchor, unregisterAnchor, findByCwd, updateAnchorOs } from './r
 import { applySearchTools } from './search.js'
 import { createShellSessions } from './shell-sessions.js'
 import { expandLocalTarget, localHome, localDriveRoots, localLevelListing, localListError, LOCAL_DRIVES } from './local-browse.js'
+import { hostErrorText } from './host-error-text.js'
 
 export { parseSshConfig, expandTilde } from './ssh-config.js'
 export { SshClient, hostsFromConfig, shellQuote, defaultSshConfigPath, clientForHost } from './transport.js'
@@ -271,7 +272,7 @@ function remoteWorkspacesService(remote) {
 
     sshAliasDetail(alias) {
       const host = hostsFromConfig(defaultSshConfigPath()).find((entry) => entry.alias === alias)
-      if (host === undefined) return { ok: false, error: `未在 ~/.ssh/config 找到别名 "${alias}"` }
+      if (host === undefined) return { ok: false, error: hostErrorText('zh', 'aliasNotFound', { alias }) }
       return {
         ok: true,
         machine: sanitizeMachine({ ...host, id: undefined, password: undefined, passphrase: undefined }),
@@ -282,7 +283,7 @@ function remoteWorkspacesService(remote) {
       const client = sshClientFor(machine)
       const result = await client.run('echo ok')
       if (result.ok) return { ok: true, ms: result.ms }
-      return { ok: false, ms: result.ms, error: (result.stderr ?? '').trim() || result.error || '连接失败' }
+      return { ok: false, ms: result.ms, error: (result.stderr ?? '').trim() || result.error || hostErrorText('zh', 'connectionFailed') }
     },
 
     async listRemoteDir(machine, path) {
@@ -294,7 +295,7 @@ function remoteWorkspacesService(remote) {
       try {
         sftp = await client.sftp()
       } catch (error) {
-        return { ok: false, error: `无法建立 SFTP 连接：${messageOf(error)}` }
+        return { ok: false, error: hostErrorText('zh', 'sftpConnect', { detail: messageOf(error) }) }
       }
       try {
         const absPath = await resolveRemotePath(client, path, sftp)
@@ -303,7 +304,7 @@ function remoteWorkspacesService(remote) {
           list = await sftp.readdir(absPath)
         } catch (error) {
           const missing = error && (error.code === 2 || /no such file|not exist|找不到/i.test(String(error.message)))
-          return { ok: false, error: missing ? `目录不存在：${absPath}` : `无法读取目录：${messageOf(error)}` }
+          return { ok: false, error: missing ? hostErrorText('zh', 'directoryNotFound', { path: absPath }) : hostErrorText('zh', 'cannotReadDirectory', { detail: messageOf(error) }) }
         }
         const entries = (Array.isArray(list) ? list : [])
           .filter((e) => e && e.filename !== '.' && e.filename !== '..')
@@ -311,7 +312,7 @@ function remoteWorkspacesService(remote) {
           .sort((a, b) => a.name.localeCompare(b.name))
         return { ok: true, entries, path: absPath }
       } catch (error) {
-        return { ok: false, error: `无法解析目录：${messageOf(error)}` }
+        return { ok: false, error: hostErrorText('zh', 'cannotResolveDirectory', { detail: messageOf(error) }) }
       } finally {
         sftp.end()
       }
@@ -325,7 +326,7 @@ function remoteWorkspacesService(remote) {
           const entries = roots.map((r) => ({ name: r.slice(0, 2), dir: true }))
           return { ok: true, path: '', entries, truncated: false }
         } catch (error) {
-          return { ok: false, error: '无法读取盘符：' + messageOf(error) }
+          return { ok: false, error: hostErrorText('zh', 'cannotReadDrives', { detail: messageOf(error) }) }
         }
       }
       let target = ''
@@ -352,7 +353,7 @@ function remoteWorkspacesService(remote) {
       try {
         sftp = await client.sftp()
       } catch (error) {
-        return { ok: false, error: `无法建立 SFTP 连接：${messageOf(error)}` }
+        return { ok: false, error: hostErrorText('zh', 'sftpConnect', { detail: messageOf(error) }) }
       }
       try {
         const rel = path === undefined || path === '' ? '.' : path
@@ -426,10 +427,10 @@ function remoteWorkspacesService(remote) {
             ? anchor.remotePath
             : `${anchor.remotePath.replace(/\/+$/, '')}/${anchor.remoteSubpath}`
           const session = await shells.openRemote(machine, { ...(opts ?? {}), cwd: remoteCwd })
-          return { ok: true, ...session, cwd: remoteCwd, label: machine.alias || machine.host || '远程' }
+          return { ok: true, ...session, cwd: remoteCwd, label: machine.alias || machine.host || null }
         }
         const session = await shells.openLocal({ ...(opts ?? {}), cwd })
-        return { ok: true, ...session, cwd: typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd(), label: '本机' }
+        return { ok: true, ...session, cwd: typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd(), label: null }
       } catch (error) {
         return { ok: false, error: messageOf(error) }
       }

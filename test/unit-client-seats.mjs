@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
+const { LOCALES, LOCALE_IDS } = await import('../src/client-locales.js')
 const results = []
 function check(label, cond, detail = '') {
   results.push({ label, ok: !!cond })
@@ -70,7 +71,7 @@ const React = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   // Minimal hooks: ShellTitle subscribes to the live shell-label store through
   // useState/useEffect. The store is empty in this offline test, so the chip
-  // falls back to the captured title — asserted below.
+  // falls back to the type label in the active locale — asserted below.
   useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
   useEffect: () => {},
 }
@@ -86,6 +87,7 @@ check('the bundle registers itself through window.__ModuleLoader__', loaded !== 
 const plugin = loaded.factory(requireStub)
 check('the client half exposes an apply()', typeof plugin.apply === 'function')
 check('the client half still injects the sidebar seats', Array.isArray(plugin.inject) && plugin.inject.includes('sidebarRightTabs'), JSON.stringify(plugin.inject))
+check('the client half injects the locale runtime', Array.isArray(plugin.inject) && plugin.inject.includes('locale'), JSON.stringify(plugin.inject))
 
 // --- run apply() against a recording context --------------------------------
 const registrations = []
@@ -96,23 +98,71 @@ const disposed = []
 // no-session case can be exercised below.
 let uiSession = { adapter: { current: { getSnapshot: () => ({ key: 'sess-9' }) } } }
 let sessionSnapshot = { ids: ['sess-9'], byId: { 'sess-9': { id: 'sess-9', cwd: '/remote/workspace' } } }
+// The locale runtime contract the plugin consumes: `bind(ns)` returns a stable
+// translator that resolves against whatever language is active RIGHT NOW.
+let activeLocale = 'zh'
+const localeRegistrations = []
+function interpolate(template, params) {
+  return String(template).replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) => (
+    params && Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
+  ))
+}
+const locale = {
+  register: (ns, dictionaries) => {
+    localeRegistrations.push({ ns, dictionaries })
+    return () => {}
+  },
+  bind: (ns) => (key, params) => {
+    const dict = LOCALES[activeLocale] ?? LOCALES.en
+    return interpolate(Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : key, params)
+  },
+}
 const ctx = {
   effect: (fn) => { const d = fn(); disposed.push(d); return () => { if (typeof d === 'function') d() } },
   get: (name) => (name === 'uiSession' ? uiSession : undefined),
+  locale: locale,
   remote: { $mount: () => ({}) },
   sessions: { list: { getSnapshot: () => sessionSnapshot } },
   sidebarRightTabs: { register: (spec) => { tabTypes.push(spec); return () => {} } },
   slots: {
-    inject: (_name, fn) => { fn(); return () => {} },
+    inject: (_name, fn) => {
+      const result = fn()
+      if (result && typeof result !== 'string' && typeof result[Symbol.iterator] === 'function') {
+        for (const _ of result) { /* materialize generator registrations */ }
+      }
+      return () => {}
+    },
     register: (spec, component) => { registrations.push({ spec, component }); return () => {} },
   },
 }
 plugin.apply(ctx)
 
+const localeRegistration = localeRegistrations.find((entry) => entry.ns === 'remote-workspaces')
+check('apply registers its dictionaries under the plugin locale namespace',
+  localeRegistration !== undefined && LOCALE_IDS.every((id) => localeRegistration.dictionaries[id] !== undefined),
+  JSON.stringify(localeRegistrations.map((entry) => entry.ns)))
+const settingsSeat = registrations.find((r) => r.spec.name === 'settings.section')
+check('every registered slot declares the plugin locale namespace (live rerender on language change)',
+  settingsSeat !== undefined && registrations.every((r) => r.spec.locale === 'remote-workspaces')
+  && tabTypes.every((t) => typeof t.title === 'function' && typeof t.guide[0].title === 'function' && typeof t.guide[0].description === 'function'),
+  JSON.stringify(registrations.map((r) => `${r.spec.name}:${r.spec.locale}`)))
+
 const SHELL_ID = 'dsh-remote-workspaces/shell'
 const shellType = tabTypes.find((t) => t.id === SHELL_ID)
 check('the Shell tab type registers under its id', shellType !== undefined, JSON.stringify(tabTypes.map((t) => t.id)))
 check('the sidebar tab label is RW终端', shellType !== undefined && shellType.title() === 'RW终端', shellType && shellType.title())
+const localeSwitchProblems = []
+for (const id of LOCALE_IDS) {
+  activeLocale = id
+  const expected = LOCALES[id]
+  if (shellType.title() !== expected['terminal.title']) localeSwitchProblems.push(`${id}:tab=${shellType.title()}`)
+  if (shellType.guide[0].title() !== expected['terminal.title']) localeSwitchProblems.push(`${id}:guideTitle=${shellType.guide[0].title()}`)
+  if (shellType.guide[0].description() !== expected['terminal.guide']) localeSwitchProblems.push(`${id}:guideDescription=${shellType.guide[0].description()}`)
+  if (settingsSeat.spec.label() !== expected['settings.title']) localeSwitchProblems.push(`${id}:settings=${settingsSeat.spec.label()}`)
+}
+activeLocale = 'zh'
+check('tab and settings labels follow live locale switches for all eight locales',
+  localeSwitchProblems.length === 0, localeSwitchProblems.join(' | '))
 check('the Shell tab type creates independent content per open (＋ 新建 works)',
   shellType !== undefined && shellType.multiple === true, shellType && String(shellType.multiple))
 check('the guide entry carries an id (the registry requires one per provider)',
@@ -166,15 +216,21 @@ check('with no session selected the seats report nothing (cwd falls back to \'\'
 // so one pass is enough). Without this the fake `createElement` would hand back
 // the component itself instead of the `<svg>` it returns.
 const render = (node) => (node && typeof node.type === 'function' ? node.type(node.props) : node)
+// The tab title 'RW终端' is deliberately a stale captured value: the chip
+// must show the type label in the language that is active now.
+activeLocale = 'ja'
 const title = shellTitle.component({ useTabInfo: () => ({ tab: { title: 'RW终端', id: 'tab-1' } }), getSessionId: () => 'sess-1' })
 check('the chip title renders the terminal glyph and the tab label', title.type === React.Fragment && title.children.length === 2, JSON.stringify(title.children.map((c) => (typeof c === 'string' ? c : typeof c.type))))
 const glyph = render(title.children[0])
 check('the glyph is an inline svg', glyph.type === 'svg' && glyph.props.width === 16 && glyph.props.height === 16, JSON.stringify({ type: glyph.type, width: glyph.props.width }))
 check('the glyph draws on currentColor at the strip\'s ink', glyph.props.stroke === 'currentColor' && glyph.props.fill === 'none', JSON.stringify({ stroke: glyph.props.stroke, fill: glyph.props.fill }))
 check('the glyph is a fixed-width flex child (the strip spaces it)', glyph.props.style && glyph.props.style.flex === 'none', JSON.stringify(glyph.props.style))
-check('the label is the tab title captured by the registry', title.children[1] === 'RW终端', JSON.stringify(title.children[1]))
+check('the label follows the active locale instead of the captured tab title',
+  title.children[1] === LOCALES.ja['terminal.title'], JSON.stringify(title.children[1]))
 const fallback = shellTitle.component({ useTabInfo: () => ({ tab: {} }), getSessionId: () => 'sess-1' })
-check('a tab record without a title still shows the type label', fallback.children[1] === 'RW终端', JSON.stringify(fallback.children[1]))
+check('a tab record without a title still shows the active locale type label',
+  fallback.children[1] === LOCALES.ja['terminal.title'], JSON.stringify(fallback.children[1]))
+activeLocale = 'zh'
 
 // --- the Environment row shows a remote workspace as host · remote path ----
 const envRow = registrations.find((r) => r.spec.name === 'conversation.session.panel.environment.row')

@@ -15,6 +15,7 @@
 import { access, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
+import { hostErrorText } from './host-error-text.js'
 
 /**
  * Wire value for the virtual Windows drive-selection level: listing it returns
@@ -69,7 +70,7 @@ export function localFullyQualified(path, platform = process.platform) {
 
 /** Not-absolute / non-`~` input: never rebase under the host cwd. */
 function notAbsolute(raw) {
-  const error = new Error(`不是完整路径（需要绝对路径或以 ~ 开头）：${String(raw)}`)
+  const error = new Error(hostErrorText('zh', 'notAbsolute', { path: String(raw) }))
   error.code = 'DSH_NOT_ABSOLUTE'
   return error
 }
@@ -156,13 +157,13 @@ export async function localLevelListing(target, opts = {}) {
 export function localListError(error, target) {
   const code = error && error.code
   if (code === 'DSH_NOT_ABSOLUTE') {
-    return error.message || '路径无效'
+    return error.message || hostErrorText('zh', 'invalidPath')
   }
   if (code === 'ENOENT' || code === 'ENOTDIR') {
-    return `目录不存在：${target}`
+    return hostErrorText('zh', 'directoryNotFound', { path: target })
   }
   if (code === 'EACCES' || code === 'EPERM') {
-    return `无权限读取：${target}`
+    return hostErrorText('zh', 'permissionDenied', { path: target })
   }
-  return `无法读取目录：${target}（${error instanceof Error ? error.message : String(error)}）`
+  return hostErrorText('zh', 'cannotReadLocalDirectory', { path: target, detail: error instanceof Error ? error.message : String(error) })
 }

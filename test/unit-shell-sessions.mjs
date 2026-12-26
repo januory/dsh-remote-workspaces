@@ -109,6 +109,10 @@ check('remote resize keeps the ssh2 (rows, cols) order',
 const before = shells.list()
 check('list shows local + remote sessions', before.length === 3, JSON.stringify(before.map((s) => s.kind)))
 check('list labels remote by alias', before.some((s) => s.kind === 'remote' && s.label === 'dev'))
+check('list leaves a local session unlabeled for the client kind fallback', before.some((s) => s.kind === 'local' && s.label === null))
+const bareRemote = await shells.openRemote({}, { key: 'bare' })
+const bare = shells.list().find((s) => s.id === bareRemote.id)
+check('a remote without alias or host has no user label', bare !== undefined && bare.label === null, JSON.stringify(bare))
 check('list exposes each session\'s shell name', before.some((s) => s.kind === 'remote' && s.shell === 'zsh') && before.some((s) => s.kind === 'local' && s.shell === (process.platform === 'win32' ? 'PowerShell' : 'bash')))
 
 const closed = await shells.close(local.id)

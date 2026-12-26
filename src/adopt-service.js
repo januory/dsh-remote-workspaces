@@ -87,10 +87,16 @@ export function adoptService(ctx, target, implementation) {
     } else {
       continue
     }
-    restore.push([key, original])
+    restore.push([key, descriptor, original])
   }
   ctx.effect(() => () => {
-    for (const [key, original] of restore.reverse()) {
+    for (const [key, descriptor, original] of restore.reverse()) {
+      const current = Object.getOwnPropertyDescriptor(target, key)
+      const isMine = current && (
+        (typeof descriptor.value === 'function' && current.value === descriptor.value) ||
+        (typeof descriptor.get === 'function' && current.get === descriptor.get)
+      )
+      if (!isMine) continue
       if (original === undefined) delete target[key]
       else Object.defineProperty(target, key, original)
     }
@@ -150,10 +156,17 @@ export function stockRowEnabled(ctx, rows) {
  */
 export function bindService(ctx, name, implementation, rows = STOCK_PROVIDERS[name] ?? []) {
   const scheduled = stockRowEnabled(ctx, rows)
+  const active = ctx.get(name)
+  // A disabled stock row whose provider is still registered is being replaced
+  // by this composition; don't adopt the doomed object, wait for its disposal.
+  if (active !== undefined && active !== null && scheduled !== false) {
+    adoptService(ctx, active, implementation)
+    warnAdopted(ctx, name)
+    return true
+  }
   const registered = ctx.get(name, false)
   if (registered !== undefined && registered !== null) {
-    adoptService(ctx, registered, implementation)
-    warnAdopted(ctx, name)
+    deferBind(ctx, name, implementation, rows)
     return true
   }
   if (scheduled === true) {
@@ -171,6 +184,47 @@ export function bindService(ctx, name, implementation, rows = STOCK_PROVIDERS[na
   }
   ctx.provide(name, implementation)
   return false
+}
+
+function deferBind(ctx, name, implementation, rows) {
+  ctx.effect(() => {
+    let cancelled = false
+    let timer
+    let disposer
+    const run = () => {
+      if (cancelled) return
+      try {
+        const active = ctx.get(name)
+        const enabled = stockRowEnabled(ctx, rows)
+        if (active !== undefined && active !== null && enabled !== false) {
+          adoptService(ctx, active, implementation)
+          warnAdopted(ctx, name)
+          return
+        }
+        const occupied = ctx.get(name, false)
+        if (occupied === undefined || occupied === null) {
+          disposer = ctx.provide(name, implementation)
+          return
+        }
+        schedule()
+      } catch (error) {
+        if (error?.code === 'INACTIVE_EFFECT') return
+        hostWarn(ctx, `deferred bind for service "${name}" failed; retrying: ${error?.message ?? String(error)}`)
+        schedule()
+      }
+    }
+    const schedule = () => {
+      if (cancelled) return
+      clearTimeout(timer)
+      timer = setTimeout(run, 200)
+    }
+    run()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+      if (disposer) { try { disposer() } catch {} }
+    }
+  }, `dsh-remote-workspaces: ${name} provider`)
 }
 
 /**

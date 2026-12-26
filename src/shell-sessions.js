@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { hostErrorText } from './host-error-text.js'
 
 /**
  * In-process registry of interactive UI shell sessions (local + remote).
@@ -94,7 +95,7 @@ export function createShellSessions({ getSubprocess, openRemote: openRemoteChann
     }
     const subprocess = getSubprocess()
     if (subprocess === undefined || typeof subprocess.spawnTerminal !== 'function') {
-      throw new Error('subprocess service unavailable (no spawnTerminal)')
+      throw new Error(hostErrorText('en', 'subprocessUnavailable'))
     }
     const win = process.platform === 'win32'
     const argv = win ? ['powershell.exe', '-NoLogo'] : ['bash', '-i']
@@ -114,7 +115,7 @@ export function createShellSessions({ getSubprocess, openRemote: openRemoteChann
       graceMs: 3000,
     })
     const shell = win ? 'PowerShell' : 'bash'
-    const session = register(handle, { kind: 'local', label: '本机', shell }, key)
+    const session = register(handle, { kind: 'local', label: null, shell }, key)
     return { id: session.id, pid: handle.pid, kind: 'local', shell, attached: false }
   }
 
@@ -127,14 +128,14 @@ export function createShellSessions({ getSubprocess, openRemote: openRemoteChann
       existing.unread.bytes = 0
       return { id: existing.id, pid: null, kind: 'remote', shell: existing.meta.shell, attached: true, history }
     }
-    if (typeof openRemoteChannel !== 'function') throw new Error('remote shell unavailable (no openShell)')
+    if (typeof openRemoteChannel !== 'function') throw new Error(hostErrorText('en', 'remoteShellUnavailable'))
     const rows = Number.isInteger(opts.rows) && opts.rows > 0 ? opts.rows : 24
     const cols = Number.isInteger(opts.cols) && opts.cols > 0 ? opts.cols : 80
     const cwd = typeof opts.cwd === 'string' && opts.cwd !== '' ? opts.cwd : undefined
     const handle = await openRemoteChannel(machine ?? {}, { rows, cols, ...(cwd ? { cwd } : {}) })
     const session = register(handle, {
       kind: 'remote',
-      label: (machine && (machine.alias || machine.host)) || 'remote',
+      label: (machine && (machine.alias || machine.host)) || null,
       // The login shell the SSH channel actually started (`bash`, `zsh`,
       // `PowerShell`, `cmd`…), exposed by SshClient.openShell from the cached
       // remote profile. Undefined when the probe failed — the UI then hides it.
@@ -145,7 +146,7 @@ export function createShellSessions({ getSubprocess, openRemote: openRemoteChann
 
   function requireSession(id) {
     const session = sessions.get(id)
-    if (session === undefined) throw new Error(`shell session not found: ${id}`)
+    if (session === undefined) throw new Error(hostErrorText('en', 'sessionNotFound', { id }))
     return session
   }
 

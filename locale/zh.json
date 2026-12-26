@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "远程工作区",
+    "description": "通过 SSH 打开远程主机上的文件夹，作为 DeepSeek Harness 工作区 — 非侵入式 DSH 插件包。"
+  }
+}

@@ -115,6 +115,7 @@ const mounts = []
 const clientCtx = {
   effect: (fn) => { const d = fn(); return () => { if (typeof d === 'function') d() } },
   get: () => undefined,
+  locale: { register: () => () => {}, bind: () => (key) => key },
   remote: { $mount: (contribution) => { mounts.push(contribution); return Promise.resolve(async () => {}) } },
   sessions: {},
   sidebarRightTabs: { register: () => () => {} },
