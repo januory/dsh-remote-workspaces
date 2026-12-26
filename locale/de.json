@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote-Arbeitsbereiche",
+    "description": "Öffnet Ordner auf Remote-Hosts über SSH als DeepSeek Harness-Arbeitsbereiche — ein nicht invasives DSH-Bundle."
+  }
+}

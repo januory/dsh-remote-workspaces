@@ -187,8 +187,18 @@ export class LocalBackend {
         throw fsError('FS_STALE_VERSION', `cannot write "${t.displayPath}": file changed since it was read`)
       }
     }
-    await this.atomicWrite(t.targetKey, Buffer.from(data))
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'write aborted')
+    if (expected?.kind === 'createIfAbsent') {
+      // O_EXCL creation: no check-then-write window.
+      try { await writeFile(t.targetKey, Buffer.from(data), { flag: 'wx' }) } catch (error) {
+        if (error && error.code === 'EEXIST') throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${t.displayPath}" without reading it first`, error)
+        throw fsError('FS_IO_ERROR', `cannot write "${t.targetKey}": ${error.message}`, error)
+      }
+    } else {
+      await this.atomicWrite(t.targetKey, Buffer.from(data))
+    }
     const after = await this.stat(t)
+    if (after === undefined) throw fsError('FS_IO_ERROR', `cannot write "${t.displayPath}": file disappeared after publication`)
     return { operation: existing === undefined ? 'create' : 'update', version: after.version }
   }
 
@@ -210,8 +220,17 @@ export class LocalBackend {
     if (existing !== undefined && existing.type === 'file') {
       try { before = await this.readText(t) } catch { before = null }
     }
-    await this.atomicWrite(t.targetKey, content)
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'write aborted')
+    if (expected?.kind === 'createIfAbsent') {
+      try { await writeFile(t.targetKey, content, { flag: 'wx' }) } catch (error) {
+        if (error && error.code === 'EEXIST') throw fsError('FS_NOT_OBSERVED', `cannot overwrite existing "${t.displayPath}" without reading it first`, error)
+        throw fsError('FS_IO_ERROR', `cannot write "${t.targetKey}": ${error.message}`, error)
+      }
+    } else {
+      await this.atomicWrite(t.targetKey, content)
+    }
     const after = await this.stat(t)
+    if (after === undefined) throw fsError('FS_IO_ERROR', `cannot write "${t.displayPath}": file disappeared after publication`)
     return { operation: existing === undefined ? 'create' : 'update', version: after.version, before, after: content }
   }
 
@@ -239,6 +258,11 @@ export class LocalBackend {
       throw fsError('FS_AMBIGUOUS_EDIT', `cannot edit "${t.displayPath}": old_string matched ${matches} times`)
     }
     const next = edit.replaceAll ? content.split(oldString).join(edit.newString) : content.replace(oldString, edit.newString)
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'edit aborted')
+    const cur = await this.stat(t)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot edit "${t.displayPath}": file changed since it was read`)
+    }
     await this.atomicWrite(t.targetKey, next)
     const after = await this.stat(t)
     return { version: after.version, before: content, after: next }
@@ -316,7 +340,7 @@ export class LocalBackend {
   async patchText(target, hunks, expected, signal, sandboxPolicy) {
     if (signal?.aborted) throw fsError('FS_ABORTED', 'patch aborted')
     const t = await this.checkedTarget(target, sandboxPolicy)
-    await this.requireFile(t, 'patch', expected && expected.version)
+    const existing = await this.requireFile(t, 'patch', expected && expected.version)
     const { content, crlf } = await this.readForEdit(t, 'patch')
     const result = applyHunks(content, hunks)
     if (!result.ok) {
@@ -324,6 +348,11 @@ export class LocalBackend {
         'FS_PATCH_MISMATCH',
         `cannot patch "${t.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`,
       )
+    }
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'patch aborted')
+    const cur = await this.stat(t)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot patch "${t.displayPath}": file changed since it was read`)
     }
     await this.atomicWrite(t.targetKey, restoreText(result.after, crlf))
     const after = await this.stat(t)
@@ -333,9 +362,14 @@ export class LocalBackend {
   async deleteFile(target, expected, signal, sandboxPolicy) {
     if (signal?.aborted) throw fsError('FS_ABORTED', 'delete aborted')
     const t = await this.checkedTarget(target, sandboxPolicy)
-    await this.requireFile(t, 'delete', expected && expected.version)
+    const existing = await this.requireFile(t, 'delete', expected && expected.version)
     let before = null
     try { before = normalizeText(await this.readText(t)) } catch { before = null }
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'delete aborted')
+    const cur = await this.stat(t)
+    if (cur === undefined || cur.version !== existing.version) {
+      throw fsError('FS_STALE_VERSION', `cannot delete "${t.displayPath}": file changed since it was read`)
+    }
     try {
       await unlink(t.targetKey)
     } catch (error) {
@@ -354,7 +388,7 @@ export class LocalBackend {
     if (s.targetKey === d.targetKey) {
       throw fsError('FS_SAME_TARGET', `cannot move "${s.displayPath}" to itself`)
     }
-    await this.requireFile(s, 'move', options.expectedSource && options.expectedSource.version)
+    const sourceInfo = await this.requireFile(s, 'move', options.expectedSource && options.expectedSource.version)
     const existing = await this.writeTargetCheck(d, options.expectedDestination)
     const { content, crlf } = await this.readForEdit(s, 'move')
     let after = content
@@ -371,6 +405,17 @@ export class LocalBackend {
     let before = null
     if (existing !== undefined) {
       try { before = normalizeText(await this.readText(d)) } catch { before = null }
+    }
+    if (signal?.aborted) throw fsError('FS_ABORTED', 'move aborted')
+    const curS = await this.stat(s)
+    if (curS === undefined || curS.version !== sourceInfo.version) {
+      throw fsError('FS_STALE_VERSION', `cannot move "${s.displayPath}": file changed since it was read`)
+    }
+    if (existing !== undefined) {
+      const curD = await this.stat(d)
+      if (curD === undefined || curD.version !== existing.version) {
+        throw fsError('FS_STALE_VERSION', `cannot move "${s.displayPath}": destination changed since it was read`)
+      }
     }
     await this.atomicWrite(d.targetKey, restoreText(after, crlf))
     const afterInfo = await this.stat(d)

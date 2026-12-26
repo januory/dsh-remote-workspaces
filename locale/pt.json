@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Espaços de trabalho remotos",
+    "description": "Abra pastas em hosts remotos via SSH como espaços de trabalho do DeepSeek Harness — um pacote DSH não invasivo."
+  }
+}

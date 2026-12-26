@@ -26,6 +26,8 @@
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import xtermCss from '@xterm/xterm/css/xterm.css'
+import { LOCALES } from './client-locales.js'
+import { LOCALE_NS, humanizeError, setTranslator, t, terminalDisplayLabel } from './client-i18n.js'
 
 var React = require('react')
 
@@ -97,12 +99,12 @@ var INVOCATIONS = [
 ]
 
 function unwrapRemote(res) {
-  if (res === undefined || res === null) return { ok: false, error: '无响应' }
+  if (res === undefined || res === null) return { ok: false, error: 'errors.noResponse' }
   if (res.ok === false) {
     var e = res.error
-    return { ok: false, error: e && e.message ? e.message : '调用失败' }
+    return { ok: false, error: e && e.message ? e.message : 'errors.callFailed' }
   }
-  return res.value || { ok: false, error: '空结果' }
+  return res.value || { ok: false, error: 'errors.emptyResult' }
 }
 
     var sectionStyle = { padding: 16, fontSize: 14, lineHeight: 1.6, maxWidth: 820, color: 'inherit' }
@@ -245,7 +247,7 @@ function unwrapRemote(res) {
                 var b = unwrapRemote(res)
                 if (!alive) return
                 if (b.ok) setMachines(b.machines || [])
-                else setError(b.error || '加载主机失败')
+                else setError(b.error || 'errors.loadHostsFailed')
                 setLoading(false)
               },
               function (err) {
@@ -268,7 +270,7 @@ function unwrapRemote(res) {
             var b = unwrapRemote(res)
             setLoading(false)
             if (b.ok) setMachines(b.machines || [])
-            else setError(b.error || '加载主机失败')
+            else setError(b.error || 'errors.loadHostsFailed')
           },
           function (err) {
             setLoading(false)
@@ -310,7 +312,7 @@ function unwrapRemote(res) {
           function (res) {
             var b = unwrapRemote(res)
             if (b.ok) { closeForm(); refreshMachines() }
-            else setError(b.error || '保存失败')
+            else setError(b.error || 'errors.saveFailed')
           },
           function (err) { setError(err && err.message ? err.message : String(err)) },
         )
@@ -378,7 +380,7 @@ function unwrapRemote(res) {
           function (res) {
             var b = unwrapRemote(res)
             if (b.ok) setForm({ isNew: true, machine: b.machine })
-            else setError(b.error || '读取别名失败')
+            else setError(b.error || 'errors.readAliasesFailed')
           },
           function (err) { setError(err && err.message ? err.message : String(err)) },
         )
@@ -395,26 +397,26 @@ function unwrapRemote(res) {
       return React.createElement(
         'div',
         { className: 'dsh-rw-btn', style: isMobile ? mobileSectionStyle : sectionStyle },
-        React.createElement('div', { style: { fontWeight: 600, fontSize: 16, marginBottom: 8 } }, '远程工作区'),
+        React.createElement('div', { style: { fontWeight: 600, fontSize: 16, marginBottom: 8 } }, t('settings.title')),
         React.createElement('p', { style: { margin: '0 0 12px' } },
-          '管理 SSH 主机与已打开的远程工作区。添加远程工作区请在侧边栏「添加工作区」里选「远程目录」。'),
+          t('settings.intro')),
         mountError !== null
-          ? React.createElement('p', { style: { color: dangerColor, margin: '0 0 12px' } }, 'Remote 命名空间挂载失败：' + mountError)
+          ? React.createElement('p', { style: { color: dangerColor, margin: '0 0 12px' } }, t('errors.namespaceMountFailed', { error: humanizeError(mountError) }))
           : null,
         error !== null
-          ? React.createElement('p', { style: { color: dangerColor, margin: '0 0 12px' } }, error)
+          ? React.createElement('p', { style: { color: dangerColor, margin: '0 0 12px' } }, humanizeError(error))
           : null,
         React.createElement('div', { style: Object.assign({ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }, isMobile ? { flexDirection: 'column' } : {}) },
-          React.createElement('button', { type: 'button', onClick: openNew, disabled: !remote, style: Object.assign({}, btnPrim, isMobile ? btnPrimMob : {}) }, '添加主机'),
-          React.createElement('button', { type: 'button', onClick: toggleAliases, disabled: !remote, style: Object.assign({}, btnStyle, isMobile ? mobileBtnStyle : {}) }, '从 ~/.ssh/config 导入'),
+          React.createElement('button', { type: 'button', onClick: openNew, disabled: !remote, style: Object.assign({}, btnPrim, isMobile ? btnPrimMob : {}) }, t('settings.addHost')),
+          React.createElement('button', { type: 'button', onClick: toggleAliases, disabled: !remote, style: Object.assign({}, btnStyle, isMobile ? mobileBtnStyle : {}) }, t('settings.importAliases')),
         ),
         showAliases
           ? React.createElement('div', { style: { border: '1px solid ' + borderColor, borderRadius: 6, padding: 10, marginBottom: 12 } },
-              React.createElement('div', { style: { fontWeight: 600, marginBottom: 6 } }, '选择要填充到表单的别名'),
+              React.createElement('div', { style: { fontWeight: 600, marginBottom: 6 } }, t('settings.chooseAlias')),
               aliases === null
-                ? React.createElement('div', { style: labelStyle }, '读取中…')
+                ? React.createElement('div', { style: labelStyle }, t('loading'))
                 : aliases.length === 0
-                  ? React.createElement('div', { style: labelStyle }, '未找到 ~/.ssh/config 或其中没有 Host 别名')
+                  ? React.createElement('div', { style: labelStyle }, t('settings.aliasesEmpty'))
                   : React.createElement('div', {},
                       aliases.map(function (alias) {
                         return React.createElement('span', { key: alias, onClick: function () { fillFromAlias(alias) }, style: Object.assign({}, monoStyle, { display: 'inline-block', padding: '3px 8px', margin: '0 6px 6px 0', border: '1px solid ' + borderColor, borderRadius: 4, cursor: 'pointer' }) }, alias)
@@ -426,12 +428,12 @@ function unwrapRemote(res) {
           ? React.createElement(FormPanel, { key: (form.machine.alias || '') + '|' + (form.machine.host || '') + '|' + (form.machine.id || 'new'), form: form, onSave: doSave, onCancel: closeForm })
           : null,
         loading
-          ? React.createElement('div', { style: labelStyle }, '加载中…')
+          ? React.createElement('div', { style: labelStyle }, t('loading'))
           : machines.length === 0
-            ? React.createElement('div', { style: labelStyle }, '还没有主机，点「添加主机」配置一台。')
+            ? React.createElement('div', { style: labelStyle }, t('settings.noMachines'))
             : React.createElement('div', { style: { marginTop: 4 } },
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 } },
-                  React.createElement('div', { style: { fontWeight: 600 } }, '主机（' + machines.length + '）'),
+                  React.createElement('div', { style: { fontWeight: 600 } }, t('settings.hostsCount', { count: machines.length })),
                 ),
                 machines.map(function (machine) {
                   var open = expandedHosts[machine.id] !== false
@@ -450,12 +452,12 @@ function unwrapRemote(res) {
         deleteTarget !== null
           ? React.createElement('div', { style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: 16 } },
               React.createElement('div', { style: { background: modalBg, border: '1px solid ' + borderColor, borderRadius: 8, padding: isMobile ? 14 : 16, width: 440, maxWidth: '100%', color: modalText } },
-                React.createElement('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, '删除主机'),
+                React.createElement('div', { style: { fontWeight: 600, fontSize: 15, marginBottom: 10 } }, t('settings.deleteTitle')),
                 React.createElement('p', { style: { margin: '0 0 12px', lineHeight: 1.6 } },
-                  '确定删除主机「' + (deleteTarget.alias || deleteTarget.host) + '」吗？（远端数据不受影响）'),
+                  t('settings.confirmDelete', { name: deleteTarget.alias || deleteTarget.host })),
                 React.createElement('div', { style: Object.assign({ display: 'flex', gap: 8, justifyContent: 'flex-end' }, isMobile ? { flexDirection: 'column' } : {}) },
-                  React.createElement('button', { type: 'button', onClick: closeDelete, disabled: deleting, style: Object.assign({}, btnStyle, isMobile ? mobileBtnStyle : {}) }, '取消'),
-                  React.createElement('button', { type: 'button', onClick: confirmDelete, disabled: deleting, style: isMobile ? btnDangerMob : btnDanger }, deleting ? '删除中…' : '删除'),
+                  React.createElement('button', { type: 'button', onClick: closeDelete, disabled: deleting, style: Object.assign({}, btnStyle, isMobile ? mobileBtnStyle : {}) }, t('cancel')),
+                  React.createElement('button', { type: 'button', onClick: confirmDelete, disabled: deleting, style: isMobile ? btnDangerMob : btnDanger }, deleting ? t('settings.deleting') : t('delete')),
                 ),
               ),
             )
@@ -464,7 +466,7 @@ function unwrapRemote(res) {
     }
 
     function MachineRow(machine, result, open, onToggle, onTest, onEdit, onDelete, isMobile) {
-      var summary = [machine.alias || '(未命名)']
+      var summary = [machine.alias || t('settings.unnamed')]
       if (machine.host) summary.push(machine.host)
       if (machine.user) summary.push('@' + machine.user)
       if (machine.port) summary.push(':' + machine.port)
@@ -473,9 +475,9 @@ function unwrapRemote(res) {
       function action(label, handler, style) {
         return React.createElement('button', { type: 'button', onClick: function (e) { e.stopPropagation(); handler() }, style: style }, label)
       }
-      var testBtn = action('测试连接', onTest, mobileBtn)
-      var editBtn = action('编辑', onEdit, mobileBtn)
-      var deleteBtn = action('删除', onDelete, dangerBtn)
+      var testBtn = action(t('settings.testConnection'), onTest, mobileBtn)
+      var editBtn = action(t('edit'), onEdit, mobileBtn)
+      var deleteBtn = action(t('delete'), onDelete, dangerBtn)
       return React.createElement(
         'div',
         { style: { borderTop: '1px solid ' + borderColor, padding: '8px 0' } },
@@ -492,21 +494,21 @@ function unwrapRemote(res) {
           : null,
         React.createElement('div', { style: { display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap', paddingLeft: 24 } },
           machine.identityFile
-            ? React.createElement('span', { title: '私钥：' + machine.identityFile, style: chipStyle }, '私钥 ' + pathBasename(machine.identityFile))
+            ? React.createElement('span', { title: t('settings.chipKeyTitle', { path: machine.identityFile }), style: chipStyle }, t('settings.chipKey', { name: pathBasename(machine.identityFile) }))
             : null,
           machine.hasPassword
-            ? React.createElement('span', { title: '登录密码已保存在本地', style: chipStyle }, '密码已保存')
+            ? React.createElement('span', { title: t('settings.passwordSavedTitle'), style: chipStyle }, t('settings.passwordSaved'))
             : null,
           machine.hasPassphrase
-            ? React.createElement('span', { title: '私钥口令已保存在本地，连接时会自动使用', style: chipStyle }, '口令已保存')
+            ? React.createElement('span', { title: t('settings.passphraseSavedTitle'), style: chipStyle }, t('settings.passphraseSaved'))
             : null,
         ),
         result && result.testing
-          ? React.createElement('div', { style: Object.assign({}, labelStyle, { paddingLeft: 24, marginTop: 2 }) }, '测试中…')
+          ? React.createElement('div', { style: Object.assign({}, labelStyle, { paddingLeft: 24, marginTop: 2 }) }, t('settings.testing'))
           : result && result.ok === true
-            ? React.createElement('div', { style: { color: successColor, margin: 0, paddingLeft: 24, marginTop: 2 } }, '已连接（' + result.ms + 'ms）')
+            ? React.createElement('div', { style: { color: successColor, margin: 0, paddingLeft: 24, marginTop: 2 } }, t('settings.connectedMs', { ms: result.ms }))
             : result
-              ? React.createElement('div', { style: { color: dangerColor, margin: 0, paddingLeft: 24, marginTop: 2 } }, result.error || '连接失败')
+              ? React.createElement('div', { style: { color: dangerColor, margin: 0, paddingLeft: 24, marginTop: 2 } }, humanizeError(result.error || 'errors.connectionFailed'))
               : null,
       )
     }
@@ -551,17 +553,17 @@ function unwrapRemote(res) {
       return React.createElement(
         'form',
         { id: 'dsh-rw-host-form', onSubmit: submit, style: { border: '1px solid ' + borderColor, borderRadius: 6, padding: isMobile ? 10 : 12, marginBottom: 12 } },
-        React.createElement('div', { style: { fontWeight: 600, marginBottom: 8 } }, props.form.isNew ? '添加主机' : '编辑主机'),
-        field('别名（alias）', 'alias', 'text', '如 dev'),
-        field('主机地址（host）', 'host', 'text', '如 192.168.1.10 或 example.com'),
-        field('端口（port）', 'port', 'number', '默认 22'),
-        field('用户名（user）', 'user', 'text', '默认当前用户'),
-        field('私钥路径（identityFile）', 'identityFile', 'text', '如 ~/.ssh/id_rsa，留空用默认密钥'),
-        field('密码（password）', 'password', 'password', props.form.isNew ? '可选' : '留空保持不变，输入则替换'),
-        field('私钥口令（passphrase）', 'passphrase', 'password', props.form.isNew ? '可选' : '留空保持不变'),
+        React.createElement('div', { style: { fontWeight: 600, marginBottom: 8 } }, props.form.isNew ? t('settings.addHost') : t('settings.editHost')),
+        field(t('form.alias'), 'alias', 'text', t('form.aliasPlaceholder')),
+        field(t('form.host'), 'host', 'text', t('form.hostPlaceholder')),
+        field(t('form.port'), 'port', 'number', t('form.portPlaceholder')),
+        field(t('form.user'), 'user', 'text', t('form.userPlaceholder')),
+        field(t('form.identityFile'), 'identityFile', 'text', t('form.identityFilePlaceholder')),
+        field(t('form.password'), 'password', 'password', props.form.isNew ? t('form.passwordOptional') : t('form.passwordEditPlaceholder')),
+        field(t('form.passphrase'), 'passphrase', 'password', props.form.isNew ? t('form.passwordOptional') : t('form.passphraseEditPlaceholder')),
         React.createElement('div', { style: Object.assign({ display: 'flex', gap: 8, marginTop: 4 }, isMobile ? { flexDirection: 'column' } : {}) },
-          React.createElement('button', { type: 'submit', style: formBtnPrim }, '保存'),
-          React.createElement('button', { type: 'button', onClick: props.onCancel, style: formBtn }, '取消'),
+          React.createElement('button', { type: 'submit', style: formBtnPrim }, t('save')),
+          React.createElement('button', { type: 'button', onClick: props.onCancel, style: formBtn }, t('cancel')),
         ),
       )
     }
@@ -635,7 +637,7 @@ function unwrapRemote(res) {
       function load(path) {
         var ns = getRemote()
         if (!ns) {
-          setBrowse({ loading: false, error: 'Remote 命名空间未就绪', path: '', entries: [], truncated: false })
+          setBrowse({ loading: false, error: 'errors.namespaceNotReady', path: '', entries: [], truncated: false })
           return
         }
         setBrowse({ loading: true, error: null, path: typeof path === 'string' && path !== '' ? canonicalLocal(path) : '', entries: [], truncated: false })
@@ -646,7 +648,7 @@ function unwrapRemote(res) {
             setBrowse(function (prev) {
               if (!prev || !prev.loading) return prev
               if (b.ok) return { loading: false, error: null, path: canonicalLocal(b.path), virtual: !b.path, entries: b.entries || [], truncated: !!b.truncated }
-              return { loading: false, error: b.error || '列出目录失败', path: '', entries: [], truncated: false }
+              return { loading: false, error: b.error || 'errors.listDirectoryFailed', path: '', entries: [], truncated: false }
             })
           },
           function (err) {
@@ -699,19 +701,19 @@ function unwrapRemote(res) {
             value: pathInput,
             onChange: function (e) { setPathInput(e.target.value) },
             onKeyDown: function (e) { if (e.key === 'Enter') jumpTo() },
-            placeholder: '输入绝对路径，或 ~ 回到主目录',
+            placeholder: t('browser.pathPlaceholder'),
             spellCheck: false,
             style: Object.assign({}, monoStyle, isMobile
               ? { flex: '1 1 100%', minWidth: 0, padding: '9px 8px', fontSize: 16, boxSizing: 'border-box' }
               : { flex: 1, minWidth: 0, padding: '5px 8px', fontSize: 13, boxSizing: 'border-box' }),
           }),
-          React.createElement('button', { type: 'button', onClick: jumpTo, disabled: disabled, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, '跳转'),
-          React.createElement('button', { type: 'button', onClick: goUp, disabled: disabled || atFilesystemTop, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, '上一级'),
+          React.createElement('button', { type: 'button', onClick: jumpTo, disabled: disabled, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, t('browser.jump')),
+          React.createElement('button', { type: 'button', onClick: goUp, disabled: disabled || atFilesystemTop, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, t('browser.up')),
         ),
         browse && browse.loading
-          ? React.createElement('div', { style: labelStyle }, '加载中…')
+          ? React.createElement('div', { style: labelStyle }, t('loading'))
           : browse && browse.error
-            ? React.createElement('div', { style: { color: dangerColor, margin: 0 } }, browse.error)
+            ? React.createElement('div', { style: { color: dangerColor, margin: 0 } }, humanizeError(browse.error))
             : browse
               ? React.createElement('div', { style: { maxHeight: 220, overflow: 'auto', border: '1px solid ' + borderColor, borderRadius: 6 } },
                   rows.slice().sort(function (a, b) {
@@ -725,10 +727,10 @@ function unwrapRemote(res) {
                 )
               : null,
         browse && browse.truncated
-          ? React.createElement('div', { style: Object.assign({}, labelStyle, { marginTop: 6 }) }, '目录项过多，仅显示前 1000 条')
+          ? React.createElement('div', { style: Object.assign({}, labelStyle, { marginTop: 6 }) }, t('browser.truncated'))
           : null,
         React.createElement('div', { style: { marginTop: 10 } },
-          React.createElement('button', { type: 'button', onClick: confirmOpen, disabled: disabled || busy || !browse || !browse.path, style: Object.assign({}, btnPrim, isMobile ? { width: '100%' } : {}, isMobile ? btnPrimMob : {}) }, '打开此目录'),
+          React.createElement('button', { type: 'button', onClick: confirmOpen, disabled: disabled || busy || !browse || !browse.path, style: Object.assign({}, btnPrim, isMobile ? { width: '100%' } : {}, isMobile ? btnPrimMob : {}) }, t('browser.open')),
         ),
       )
     }
@@ -854,7 +856,7 @@ function unwrapRemote(res) {
                 var resolved = b.path !== undefined && b.path !== null && b.path !== '' ? b.path : path
                 return { machine: machine, path: resolved, loading: false, error: null, entries: b.entries || [] }
               }
-              return { machine: machine, path: path, loading: false, error: b.error || '列出目录失败', entries: [] }
+              return { machine: machine, path: path, loading: false, error: b.error || 'errors.listDirectoryFailed', entries: [] }
             })
           },
           function (err) {
@@ -889,7 +891,7 @@ function unwrapRemote(res) {
             else onPicked(path)
           },
           function (err) {
-            onError(err && err.message ? err.message : String(err))
+            onError(humanizeError(err && err.message ? err.message : String(err)))
           },
         )
       }
@@ -901,9 +903,9 @@ function unwrapRemote(res) {
           function (res) {
             var b = unwrapRemote(res)
             if (b.ok && b.localDir) onPicked(b.localDir)
-            else onError(b.error || '打开远程工作区失败')
+            else onError(humanizeError(b.error || 'errors.openRemoteWorkspaceFailed'))
           },
-          function (err) { onError(err && err.message ? err.message : String(err)) },
+          function (err) { onError(humanizeError(err)) },
         )
       }
 
@@ -916,25 +918,25 @@ function unwrapRemote(res) {
           'div',
           { className: 'dsh-rw-btn', style: { background: modalBg, border: '1px solid ' + borderColor, borderRadius: 8, padding: isMobile ? 14 : 16, width: 560, maxWidth: '92vw', maxHeight: '82vh', overflow: 'auto', color: modalText } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', marginBottom: 12 } },
-            React.createElement('span', { style: { fontWeight: 600, fontSize: 15 } }, '打开文件夹'),
+            React.createElement('span', { style: { fontWeight: 600, fontSize: 15 } }, t('picker.title')),
             React.createElement('span', { style: { flex: 1 } }),
-            React.createElement('button', { type: 'button', onClick: onCancel, style: isMobile ? mobileBtnStyle : btnStyle }, '取消'),
+            React.createElement('button', { type: 'button', onClick: onCancel, style: isMobile ? mobileBtnStyle : btnStyle }, t('cancel')),
           ),
           React.createElement('div', { style: { display: 'flex', gap: 8, marginBottom: 12 } },
-            React.createElement('button', { type: 'button', onClick: function () { setMode('local') }, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}, mode === 'local' ? { background: '#6e56cf', color: '#fff', border: '1px solid transparent' } : {}) }, '本地文件夹'),
-            React.createElement('button', { type: 'button', onClick: function () { setMode('remote') }, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}, mode === 'remote' ? { background: '#6e56cf', color: '#fff', border: '1px solid transparent' } : {}) }, '远程目录'),
+            React.createElement('button', { type: 'button', onClick: function () { setMode('local') }, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}, mode === 'local' ? { background: '#6e56cf', color: '#fff', border: '1px solid transparent' } : {}) }, t('picker.localFolder')),
+            React.createElement('button', { type: 'button', onClick: function () { setMode('remote') }, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}, mode === 'remote' ? { background: '#6e56cf', color: '#fff', border: '1px solid transparent' } : {}) }, t('picker.remoteDirectory')),
           ),
           mode === 'local'
             ? remoteAccess
               ? React.createElement(LocalDirectoryBrowse, { getRemote: getRemote, onPicked: onPicked, busy: busy, isMobile: isMobile })
               : React.createElement('div', {},
-                  React.createElement('p', { style: { margin: '0 0 12px' } }, '在本机打开系统文件夹选择器，选取一个本地目录作为工作区。'),
-                  React.createElement('button', { type: 'button', onClick: doLocal, disabled: localPicking || busy, style: Object.assign({}, btnStyle, isMobile ? { width: '100%' } : {}, isMobile ? mobileBtnStyle : {}) }, localPicking ? '等待选择…' : '选择本地文件夹'),
+                  React.createElement('p', { style: { margin: '0 0 12px' } }, t('picker.localHelp')),
+                  React.createElement('button', { type: 'button', onClick: doLocal, disabled: localPicking || busy, style: Object.assign({}, btnStyle, isMobile ? { width: '100%' } : {}, isMobile ? mobileBtnStyle : {}) }, localPicking ? t('picker.waiting') : t('picker.chooseLocalFolder')),
                 )
             : React.createElement('div', {},
-                React.createElement('div', { style: { marginBottom: 8 } }, '选择 SSH 主机（在「设置 → 远程工作区」中配置）：'),
+                React.createElement('div', { style: { marginBottom: 8 } }, t('picker.chooseHost')),
                 machinesLoaded && machines.length === 0
-                  ? React.createElement('div', { style: { color: dangerColor, margin: '0 0 8px' } }, '还没有配置主机，请先到「设置 → 远程工作区」添加。')
+                  ? React.createElement('div', { style: { color: dangerColor, margin: '0 0 8px' } }, t('picker.noHosts'))
                   : React.createElement('select', {
                       value: selected ? selected.id : '',
                       onChange: function (e) {
@@ -944,7 +946,7 @@ function unwrapRemote(res) {
                       },
                       style: Object.assign({}, isMobile ? mobileInputStyle : inputStyle, { marginBottom: 8 }),
                     },
-                      React.createElement('option', { value: '' }, '选择主机…'),
+                      React.createElement('option', { value: '' }, t('picker.chooseHostPlaceholder')),
                       machines.map(function (m) {
                         return React.createElement('option', { key: m.id, value: m.id }, (m.alias || m.host) + ' (' + m.host + (m.user ? '@' + m.user : '') + ')')
                       }),
@@ -957,19 +959,19 @@ function unwrapRemote(res) {
                           value: pathInput,
                           onChange: function (e) { setPathInput(e.target.value) },
                           onKeyDown: function (e) { if (e.key === 'Enter') jumpTo() },
-                          placeholder: '输入绝对路径，或 ~ 回到主目录',
+                          placeholder: t('browser.pathPlaceholder'),
                           spellCheck: false,
                           style: Object.assign({}, monoStyle, isMobile
                             ? { flex: '1 1 100%', minWidth: 0, padding: '9px 8px', fontSize: 16, boxSizing: 'border-box' }
                             : { flex: 1, minWidth: 0, padding: '5px 8px', fontSize: 13, boxSizing: 'border-box' }),
                         }),
-                        React.createElement('button', { type: 'button', onClick: jumpTo, disabled: !browse || browse.loading, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, '跳转'),
-                        React.createElement('button', { type: 'button', onClick: goUp, disabled: !browse || browse.loading || !browse.path || browse.path === '/', style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, '上一级'),
+                        React.createElement('button', { type: 'button', onClick: jumpTo, disabled: !browse || browse.loading, style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, t('browser.jump')),
+                        React.createElement('button', { type: 'button', onClick: goUp, disabled: !browse || browse.loading || !browse.path || browse.path === '/', style: Object.assign({}, btnStyle, isMobile ? { flex: 1 } : {}, isMobile ? mobileBtnStyle : {}) }, t('browser.up')),
                       ),
                       browse && browse.loading
-                        ? React.createElement('div', { style: labelStyle }, '加载中…')
+                        ? React.createElement('div', { style: labelStyle }, t('loading'))
                         : browse && browse.error
-                          ? React.createElement('div', { style: { color: dangerColor, margin: 0 } }, browse.error)
+                          ? React.createElement('div', { style: { color: dangerColor, margin: 0 } }, humanizeError(browse.error))
                           : browse
                             ? React.createElement('div', { style: { maxHeight: 220, overflow: 'auto', border: '1px solid ' + borderColor, borderRadius: 6 } },
                                 (browse.entries || []).slice().sort(function (a, b) {
@@ -984,7 +986,7 @@ function unwrapRemote(res) {
                             : null,
                       React.createElement('div', { style: { marginTop: 10 } },
                         React.createElement('button', { type: 'button', onClick: doOpenRemote, disabled: opening || busy || (browse && browse.loading), style: Object.assign({}, btnPrim, isMobile ? { width: '100%' } : {}, isMobile ? btnPrimMob : {}) },
-                          opening ? '打开中…' : '打开此目录'),
+                          opening ? t('picker.opening') : t('browser.open')),
                       ),
                     )
                   : null,
@@ -1059,7 +1061,7 @@ function unwrapRemote(res) {
       var errState = React.useState(null)
       var err = errState[0]
       var setErr = errState[1]
-      var labelState = React.useState('终端')
+      var labelState = React.useState(null)
       var label = labelState[0]
       var setLabel = labelState[1]
 
@@ -1101,8 +1103,8 @@ function unwrapRemote(res) {
         var ns = getRemote()
         if (!ns) {
           setStatus('error')
-          setErr('Remote 命名空间未就绪')
-          term.writeln('\x1b[31m[shell] Remote 命名空间未就绪\x1b[0m')
+          setErr('errors.namespaceNotReady')
+          term.writeln('\x1b[31m[shell] ' + humanizeError('errors.namespaceNotReady') + '\x1b[0m')
           return undefined
         }
 
@@ -1126,7 +1128,8 @@ function unwrapRemote(res) {
           if (cached && cached.id) {
             // Re-attaching to a kept-alive session: show connected at once,
             // and the full scrollback replays when the attach resolves below.
-            setLabel(cached.label || '本机')
+            kindRef.current = cached.kind || null
+            setLabel(cached.label || null)
             setShellTabLabel(key, cached.shell)
             setStatus('open')
           }
@@ -1147,25 +1150,26 @@ function unwrapRemote(res) {
               var b = unwrapRemote(res)
               if (!b.ok) {
                 setStatus('error')
-                setErr(b.error || '打开失败')
-                term.writeln('\x1b[31m[shell] ' + (b.error || '打开失败') + '\x1b[0m')
+                setErr(b.error || 'errors.openFailed')
+                term.writeln('\x1b[31m[shell] ' + humanizeError(b.error || 'errors.openFailed') + '\x1b[0m')
                 return
               }
               // Attach replays the capped scrollback so the terminal is not blank.
               if (b.attached && b.history) term.write(b.history)
               sessionRef.current = b.id
               kindRef.current = b.kind || null
-              setLabel(b.label || (b.kind === 'remote' ? '远程' : '本机'))
+              setLabel(b.label || null)
               setShellTabLabel(key, b.shell)
               setStatus('open')
-              shellSessionCache[key] = { id: b.id, kind: b.kind || null, label: b.label || (b.kind === 'remote' ? '远程' : '本机'), shell: b.shell || null }
+              shellSessionCache[key] = { id: b.id, kind: b.kind || null, label: b.label || null, shell: b.shell || null }
               timerRef.current = setTimeout(tick, 60)
             },
             function (e) {
               if (disposed) return
               setStatus('error')
-              setErr(e && e.message ? e.message : String(e))
-              term.writeln('\x1b[31m[shell] ' + (e && e.message ? e.message : String(e)) + '\x1b[0m')
+              var message = e && e.message ? e.message : String(e)
+              setErr(message)
+              term.writeln('\x1b[31m[shell] ' + humanizeError(message) + '\x1b[0m')
             },
           )
         }
@@ -1180,9 +1184,9 @@ function unwrapRemote(res) {
               var out = unwrapRemote(r)
               if (out.ok) {
                 if (out.text) term.write(out.text)
-                if (out.eof) { endSession('会话已结束'); return }
+                if (out.eof) { endSession(); return }
               } else if (/session not found/.test(out.error || '')) {
-                endSession('会话已结束')
+                endSession()
                 return
               }
               timerRef.current = setTimeout(tick, 60)
@@ -1194,12 +1198,12 @@ function unwrapRemote(res) {
           )
         }
 
-        function endSession(msg) {
+        function endSession() {
           if (disposed || sessionRef.current === null) return
           var id = sessionRef.current
           sessionRef.current = null
           if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null }
-          term.writeln('\r\n\x1b[2m[shell] ' + msg + '\x1b[0m')
+          term.writeln('\r\n\x1b[2m[shell] ' + t('terminal.sessionEnded') + '\x1b[0m')
           setStatus('ended')
           delete shellSessionCache[key]
           if (id) ns.shellClose(id)
@@ -1274,18 +1278,18 @@ function unwrapRemote(res) {
         { className: 'dsh-rw-shell', style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden' } },
         React.createElement('div', { style: { flex: '0 0 auto', display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderBottom: '1px solid ' + borderColor, fontSize: 12, color: '#8b8f98' } },
           React.createElement('span', { style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-            status === 'open' ? label + ' · 已连接' : status === 'ended' ? label + ' · 已结束' : status === 'error' ? label + ' · 出错' : '连接中…'),
+            status === 'open' ? t('terminal.status', { label: terminalDisplayLabel(label, kindRef.current), status: t('terminal.connected') }) : status === 'ended' ? t('terminal.status', { label: terminalDisplayLabel(label, kindRef.current), status: t('terminal.ended') }) : status === 'error' ? t('terminal.status', { label: terminalDisplayLabel(label, kindRef.current), status: t('terminal.error') }) : t('terminal.connecting')),
           React.createElement('button', {
             type: 'button',
-            title: '新建 RW终端',
+            title: t('terminal.newRwTitle'),
             onClick: function () {
               try { if (info && info.tab && info.tab.actions) info.tab.actions.openTab(info.tab.kind, { revealIfOpened: false }) } catch (e2) { /* noop */ }
             },
             style: { padding: '2px 8px', fontSize: 11.5, cursor: 'pointer', background: 'rgba(127,127,127,0.12)', color: 'inherit', border: '1px solid rgba(127,127,127,0.3)', borderRadius: 4, whiteSpace: 'nowrap' },
-          }, '＋ 新建'),
+          }, '＋ ' + t('terminal.new')),
         ),
         err !== null
-          ? React.createElement('div', { style: { flex: '0 0 auto', padding: '6px 10px', color: '#e5484d', fontFamily: 'ui-monospace, monospace', fontSize: 12, whiteSpace: 'pre-wrap' } }, err)
+          ? React.createElement('div', { style: { flex: '0 0 auto', padding: '6px 10px', color: '#e5484d', fontFamily: 'ui-monospace, monospace', fontSize: 12, whiteSpace: 'pre-wrap' } }, humanizeError(err))
           : null,
         React.createElement('div', { ref: containerRef, style: { flex: 1, minHeight: 0, width: '100%' } }),
       )
@@ -1322,8 +1326,9 @@ function unwrapRemote(res) {
     // a 5px gap that centres a leading glyph, so the glyph is one more child with
     // `flex:none` — no wrapper of our own. The label prefers the LIVE shell name
     // reported by the tab's own session (`shellTabLabels`, e.g. `bash`), which
-    // arrives after the tab opened, and falls back to the captured `title()` and
-    // then the generic name.
+    // arrives after the tab opened, and otherwise shows the type label in the
+    // active locale (the layout record's captured title would go stale on a
+    // language switch).
     function ShellTitle(props) {
       var useTabInfo = props && props.useTabInfo
       var getSessionId = props && props.getSessionId
@@ -1331,8 +1336,7 @@ function unwrapRemote(res) {
       try { info = useTabInfo ? useTabInfo() : null } catch (e) { info = null }
       var tabId = info && info.tab ? info.tab.id : 'shell'
       var live = useShellTabLabel((getSessionId ? getSessionId() : 's') + ':' + tabId)
-      var captured = info && info.tab && info.tab.title ? info.tab.title : 'RW终端'
-      var label = live || captured
+      var label = live || t('terminal.title')
       return React.createElement(
         React.Fragment,
         null,
@@ -1428,7 +1432,7 @@ function unwrapRemote(res) {
         name = remote.host || remote.alias || path
         parent = remote.remotePath || ''
         var authority = (remote.host || '') + (remote.port ? ':' + remote.port : '')
-        tip = '远程工作区\n' + (remote.alias ? remote.alias + ' · ' : '') + authority
+        tip = t('env.remoteWorkspace') + '\n' + (remote.alias ? remote.alias + ' · ' : '') + authority
           + (remote.user ? ' (' + remote.user + ')' : '') + (parent ? '\n' + parent : '')
       } else {
         var home = typeof props.getHome === 'function' ? props.getHome() : undefined
@@ -1437,7 +1441,7 @@ function unwrapRemote(res) {
         name = parts.name
         var isRoot = /^(?:[/\\]|[A-Za-z]:[/\\])$/.test(parts.directory)
         parent = isRoot ? parts.directory : parts.directory.replace(/[/\\]+$/, '')
-        tip = '工作目录\n' + shown
+        tip = t('env.workingDirectory') + '\n' + shown
       }
 
       var target = { kind: 'directory', value: { sessionId: sessionId, path: path } }
@@ -1452,7 +1456,7 @@ function unwrapRemote(res) {
       var menuSlot = null
       try {
         if (typeof props.renderFactorySlot === 'function') {
-          menuSlot = props.renderFactorySlot('contextMenu.button', { target: target, label: '工作目录操作' })
+          menuSlot = props.renderFactorySlot('contextMenu.button', { target: target, label: t('env.workingDirectoryActions') })
         }
       } catch (e) { menuSlot = null }
 
@@ -1494,9 +1498,11 @@ function unwrapRemote(res) {
       return fallback
     }
 
-    exports.inject = ['slots', 'remote', 'uiWorkspace', 'sidebarRightTabs', 'sessions']
+    exports.inject = ['slots', 'remote', 'uiWorkspace', 'sidebarRightTabs', 'sessions', 'locale']
 
     exports.apply = function apply(ctx) {
+      setTranslator(ctx.locale.bind(LOCALE_NS))
+      ctx.effect(function () { return ctx.locale.register(LOCALE_NS, LOCALES) }, 'dsh-remote-workspaces: dictionaries')
       // Inject a small set of theme-aware control styles (hover / focus /
       // disabled). Backgrounds are deliberately left to the theme so buttons
       // adapt to dark and light instead of forcing a hard-coded box.
@@ -1596,7 +1602,7 @@ function unwrapRemote(res) {
       // Settings section: machines + open remote workspaces (grouped by host).
       ctx.slots.inject('settings.section', function () {
         return ctx.slots.register(
-          { name: 'settings.section', id: 'dsh-remote-workspaces', order: 100, label: '远程工作区' },
+          { name: 'settings.section', id: 'dsh-remote-workspaces', order: 100, label: function () { return t('settings.title') }, locale: LOCALE_NS },
           function () {
             return React.createElement(SshWorkspaceSection, {
               mount: mount,
@@ -1613,6 +1619,7 @@ function unwrapRemote(res) {
         return ctx.slots.register(
           {
             name: 'conversation.session.panel.environment.row',
+            locale: LOCALE_NS,
             id: 'project',
             order: 0,
             priority: -1,
@@ -1641,19 +1648,19 @@ function unwrapRemote(res) {
           kind: SHELL_KIND,
           multiple: true,
           priority: 'extension',
-          title: function () { return 'RW终端' },
+          title: function () { return t('terminal.title') },
           guide: [{
             id: SHELL_KIND,
             order: 20,
-            title: function () { return 'RW终端' },
-            description: function () { return '打开当前工作区的交互终端' },
+            title: function () { return t('terminal.title') },
+            description: function () { return t('terminal.guide') },
             icon: ShellIcon,
           }],
         })
       })
       ctx.slots.inject('sidebar.right.pane.tab', function () {
         return ctx.slots.register(
-          { name: 'sidebar.right.pane.tab', key: SHELL_ID, inject: function () { return { getRemote: getRemote, getCwd: getCwd, getSessionId: getSessionId } } },
+          { name: 'sidebar.right.pane.tab', key: SHELL_ID, locale: LOCALE_NS, inject: function () { return { getRemote: getRemote, getCwd: getCwd, getSessionId: getSessionId } } },
           ShellBody,
         )
       })
@@ -1663,7 +1670,7 @@ function unwrapRemote(res) {
       // shell-session key.
       ctx.slots.inject('sidebar.right.pane.tab.title', function () {
         return ctx.slots.register(
-          { name: 'sidebar.right.pane.tab.title', key: SHELL_ID, inject: function () { return { getSessionId: getSessionId } } },
+          { name: 'sidebar.right.pane.tab.title', key: SHELL_ID, locale: LOCALE_NS, inject: function () { return { getSessionId: getSessionId } } },
           ShellTitle,
         )
       })
@@ -1678,11 +1685,11 @@ function unwrapRemote(res) {
       ctx.slots.inject('conversation.hero.workspace.directoryFlow', function () {
         return ctx.slots.inject('sidebar.workspaces.directoryFlow', function* () {
           yield ctx.slots.register(
-            { name: 'conversation.hero.workspace.directoryFlow', inject: flowInjected, priority: -1 },
+            { name: 'conversation.hero.workspace.directoryFlow', locale: LOCALE_NS, inject: flowInjected, priority: -1 },
             RemoteDirectoryFlow,
           )
           yield ctx.slots.register(
-            { name: 'sidebar.workspaces.directoryFlow', inject: flowInjected, priority: -1 },
+            { name: 'sidebar.workspaces.directoryFlow', locale: LOCALE_NS, inject: flowInjected, priority: -1 },
             RemoteDirectoryFlow,
           )
         })

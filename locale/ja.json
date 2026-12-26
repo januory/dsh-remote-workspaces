@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "リモートワークスペース",
+    "description": "SSH 経由でリモートホスト上のフォルダーを DeepSeek Harness ワークスペースとして開きます — 非侵襲的な DSH バンドル。"
+  }
+}

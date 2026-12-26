@@ -14,18 +14,20 @@
   "main": "./src/index.js",
   "exports": {
     ".": "./src/index.js",
-    "./client": "./lib/client.js"
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "src",
     "lib/client.js",
+    "locale",
     "cordis.patch.yml"
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
     "prepack": "node scripts/build-client.mjs",
     "test": "npm run test:unit && node test/unit-ssh2-loader.mjs",
-    "test:unit": "node test/unit-anchor-path.mjs && node test/unit-secrets-encryption.mjs && node test/unit-fs.mjs && node test/unit-shell.mjs && node test/unit-shell-execute.mjs && node test/unit-routing.mjs && node test/unit-env-row.mjs && node test/unit-remote-policy.mjs && node test/unit-search-registration.mjs && node test/unit-win-remote.mjs && node test/unit-registry-os.mjs && node test/unit-local-browse.mjs && node test/unit-shell-sessions.mjs && node test/unit-execstream-pool.mjs && node test/unit-profile-cache.mjs && node test/unit-connection-errors.mjs && node test/unit-exec-refused.mjs && node test/unit-posix-reap.mjs && node test/unit-client-seats.mjs && node test/unit-remote-codec.mjs && node test/unit-local-confinement.mjs && node test/unit-patch.mjs && node test/unit-adopt-service.mjs && node test/unit-publish-alias.mjs",
+    "test:unit": "node test/unit-anchor-path.mjs && node test/unit-secrets-encryption.mjs && node test/unit-fs.mjs && node test/unit-shell.mjs && node test/unit-shell-execute.mjs && node test/unit-routing.mjs && node test/unit-env-row.mjs && node test/unit-remote-policy.mjs && node test/unit-search-registration.mjs && node test/unit-win-remote.mjs && node test/unit-registry-os.mjs && node test/unit-local-browse.mjs && node test/unit-shell-sessions.mjs && node test/unit-execstream-pool.mjs && node test/unit-profile-cache.mjs && node test/unit-connection-errors.mjs && node test/unit-exec-refused.mjs && node test/unit-posix-reap.mjs && node test/unit-client-seats.mjs && node test/unit-client-locales.mjs && node test/unit-remote-codec.mjs && node test/unit-local-confinement.mjs && node test/unit-patch.mjs && node test/unit-adopt-service.mjs && node test/unit-publish-alias.mjs",
     "test:integration": "node test/integration-remote.mjs"
   },
   "dependencies": {

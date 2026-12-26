@@ -1265,8 +1265,8 @@ export class SshClient {
             readdir: call('readdir'),
             stat: call('stat'),
             readFile: call('readFile'),
-            writeFile: (path, data) => new Promise((res, rej) => {
-              sftp.writeFile(path, data, (e) => { if (e) rej(e); else res() })
+            writeFile: (path, data, options) => new Promise((res, rej) => {
+              sftp.writeFile(path, data, options ?? {}, (e) => { if (e) rej(e); else res() })
             }),
             mkdir: call('mkdir'),
             unlink: call('unlink'),
